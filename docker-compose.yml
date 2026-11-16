@@ -1,7 +1,13 @@
 # Local dev stack for deacons-manager.
 #
-#   docker compose up -d
-#   ./docker/apply-migrations.sh
+#   docker compose up -d db rest         # Postgres :5433, PostgREST :3001 (older apps only)
+#   ./docker/apply-migrations.sh         # the legacy tables
+#   cd server && cargo run -- migrate    # the server's own tables (see server/README.md)
+#   docker compose up -d storage         # RustFS standing in for S3: API :9100, console :9101
+#   docker compose up storage-init       # creates the public bucket `deacons` (run once)
+#
+# The dashboard talks only to the Deacons server (server/), never to PostgREST.
+# `docker compose up -d server` runs the server in a container instead of `cargo run`.
 #
 # PostgREST listens on 3001 to match vite.config.ts, which proxies /rest -> :3001
 # and strips the prefix. So the base URL is http://localhost:3001 (no /rest) when
@@ -36,3 +42,66 @@ services:
       PGRST_OPENAPI_MODE: ignore-privileges
       PGRST_LOG_LEVEL: info
     ports: ["3001:3000"]
+
+  server:
+    build: ./server
+    profiles: ["server"]
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/deacons
+      JWT_SECRET: dev-only-server-secret-change-me-0123456789
+      CORS_ORIGINS: http://localhost:3000
+      SYNC_ENABLED: "false"
+      # The RustFS bucket below (the server reaches it by service name inside compose).
+      S3_ENDPOINT_URL: http://storage:9000
+      S3_BUCKET: deacons
+      S3_ACCESS_KEY: deacons
+      S3_SECRET_KEY: deacons-dev-secret
+      S3_BUCKET_URL: http://localhost:9100/deacons
+    ports: ["8090:8090"]
+
+  # RustFS stands in for the public S3 bucket the storefronts are published to.
+  # S3 API on :9100, web console on :9101 (login deacons / deacons-dev-secret).
+  storage:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: deacons
+      RUSTFS_SECRET_KEY: deacons-dev-secret
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CORS_ALLOWED_ORIGINS: "*"
+    volumes: ["storage-data:/data"]
+    ports: ["9100:9000", "9101:9001"]
+
+  # Creates the bucket and lets anyone read it, as a public CDN bucket would be.
+  storage-init:
+    image: amazon/aws-cli:latest
+    depends_on: [storage]
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: deacons
+      AWS_SECRET_ACCESS_KEY: deacons-dev-secret
+      AWS_DEFAULT_REGION: us-east-1
+      ENDPOINT: http://storage:9000
+    volumes: ["./docker:/init:ro"]
+    entrypoint: ["/bin/sh", "/init/init-bucket.sh"]
+
+  # The edge proxy for "domain only" storefronts: HTTPS for the dashboard/API host and, on demand, for every
+  # affiliate domain pointed at this machine (see docker/Caddyfile). Not started by default.
+  edge:
+    image: caddy:2
+    profiles: ["edge"]
+    depends_on: [server]
+    environment:
+      API_HOST: ${API_HOST:-localhost}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge-data:/data
+    ports: ["80:80", "443:443", "443:443/udp"]
+
+volumes:
+  storage-data:
+  edge-data:

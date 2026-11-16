@@ -1,230 +1,114 @@
 # Deacons Manager
 
-Admin dashboard for Deacon's Publishers. It pulls book orders from the affiliate
-sites, and the office uses it to confirm them, assign them to delivery agents, track
-delivery, and report earnings for affiliates and agents.
+The back office of Deacon's Publishers' book distribution. The **office** confirms orders pulled from the affiliate sites, hands them to delivery **agents**, watches stock and money, and manages the **affiliates** and their storefronts. **Agents** and **affiliates** sign in to their own portals in the same dashboard.
 
-Built with [Vike](https://vike.dev) + React + Tailwind on the front end, and
-[PostgREST](https://postgrest.org) over PostgreSQL as the API. There is no separate
-application server: the browser talks to PostgREST directly, and the rules that must
-hold for every client (phone normalisation, "assigned implies confirmed", access
-scopes) live in the database.
-
-## Contents
-
-- [How it fits together](#how-it-fits-together)
-- [Local development](#local-development)
-- [Migrations](#migrations)
-- [Orders](#orders)
-- [Dashboard](#dashboard)
-- [Agents and affiliates](#agents-and-affiliates)
-- [Users](#users)
-- [Project layout](#project-layout)
-- [Scripts](#scripts)
-- [Deploying](#deploying)
+Design rules live in [brand.md](brand.md). The server's own notes are in [server/README.md](server/README.md).
 
 ## How it fits together
 
 ```
-affiliate sites ──(poll every 60s)──▶ browser (OrderService) ──▶ PostgREST ──▶ Postgres
-  api.php / orders_v1                                         /rest
+affiliate sites ──(server polls)──▶ ┌────────────────┐        ┌───────────────┐
+storefront pages ──(place order)──▶ │ Deacons server │ ─────▶ │  PostgreSQL   │
+                                    │  (Rust, RBAC)  │        │ legacy tables │
+dashboard (static React) ─ API ───▶ └───────┬────────┘        └───────────────┘
+  office · agent · affiliate                │
+                                            └─▶ public bucket: storefront files
 ```
 
-- **Order sources** are registered in `pages/(authenticated)/+Layout.tsx`. Each one is
-  an affiliate site and a parser from `src/services/orders.service/sources.ts`
-  (`sourceUsingJambWaec` for the PHP `api.php` sites, `sourceUsingProductTable` for the
-  `/api/orders_v1` sites). The name a source is registered under is stamped on
-  `orders.source`, so renaming one splits its history.
-- While an admin has the app open, `OrderService` polls every source for orders newer
-  than its last pull (kept in `configs.timestamp`). New rows are inserted with
-  `ON CONFLICT (source, id) DO NOTHING`, so a re-pull never overwrites an order an
-  admin has already worked on.
-- **Auth**: `rpc/login` returns an access and a refresh token. The access token is kept
-  in `sessionStorage` and the refresh token in `localStorage`. `WithAuth`
-  (`src/utils/postgrest.ts`) attaches the token and refreshes it once on a `PGRST301`.
+- **`server/`**: the Rust server (Salvo, sqlx). It is the only thing that talks to the database. Every request is checked against who is signed in: office staff by **role and permission**, agents and affiliates by **ownership** (they only reach their own orders, stock or store).
+- **`pages/`, `src/`**: the dashboard, a static React app (Vike, Tailwind 4, daisyUI 5). It has no backend of its own and talks only to the server (`src/api/client.ts`).
+- The database keeps the legacy tables (`public.orders`, `public.agents`, `public.affiliates`, `auth.users`, the earning functions), so history and the older PostgREST consumers carry on. The server adds `rbac`, `stock`, `affiliates` (storefronts) and `server` schemas.
+
+## What it does
+
+- **Orders**: pulled from the affiliate sites by the server on a timer (no browser needs to be open), plus orders placed on storefronts. Confirm, assign, deliver, fail, reopen, archive. Search by name, phone in any format, address or order number.
+- **Agents and accountability**: each agent has a portal login. They see only their own orders, mark them delivered or "couldn't deliver", record direct sales, and count their stock. Stock is an **append-only ledger** (issued, returned, delivered, direct sale, adjustment); mistakes are voided with a reason. An agent's stocktake is compared with the ledger and any difference goes to the office to accept or dismiss. An order can only be delivered by an agent with its books listed, and its books leave that agent's stock in the same step.
+- **Affiliates and storefronts**: each affiliate can have a page published to a public bucket and loaded by a one-line stub on their own site. The office sets default prices, themes, the WhatsApp group and message once; affiliates set their own markup, theme and WhatsApp number from their dashboard. The page survives the server being down (ordering falls back to WhatsApp). Earnings use one formula: what the customer paid, less the books, the office's cut and delivery, never below zero; the office's cut is taken on the default price only.
+- **Two ways to show a store**: each address is either a **snippet** (the affiliate pastes a few lines into a page on their own hosting, as before; every existing address works this way) or **domain only** (the affiliate points a CNAME, or an A record for a bare domain, at the connection address set in Settings, and the system serves the store page itself, with the store's name and tagline for search and sharing; nothing to paste or upload). Switch an address between the two at any time under Storefronts → the store → Addresses, which shows the DNS records to add and whether the domain already points here. HTTPS for these domains comes from the edge proxy (`docker compose --profile edge up -d edge`, `docker/Caddyfile`): it gets a certificate the first time a domain is visited, but only after asking `/public/domain-check`, so only registered domains ever get one. Point the proxy's public IP and name at Settings → Connection IP / Connection address.
+- **Roles and permissions**: Owner, Manager, Dispatcher, Stock keeper, Accountant, Viewer, and any role the owner adds. Permissions are `area.read`, `area.write`, `area.*` or `*` over ten areas.
+- **Exports**: orders, agents, the stock ledger, stock differences, affiliates and earnings as CSV. Each download is in the activity log.
+- **Themes**: a theme is a complete page design (an HTML template, its CSS and a font), not a colour set. It prints each store's own details through placeholders such as `{{phone}}`, `{{whatsapp_link}}`, `{{facebook}}`, `{{price_jamb}}` and loops over the bundles with `{{#each products}}`; `{{order_form}}` places the built-in order form. The page is drawn inside a shadow root so it can't clash with the affiliate's site, and templates can't contain scripts, frames or forms. The default theme, "Prep50 sales page", is the current Prep50 landing page from `deacons-resource-manager` (the swarm design: story, how topic-by-topic practice works, book covers, sample pages, results, pricing, FAQ, order form); "Prep50 classic" keeps the older red sales letter,. A theme can also have a thank-you page (its own HTML and CSS, with `{{order_ref}}`, `{{order_first_name}}`, `{{order_product}}`, `{{order_amount_text}}` and `{{order_phone}}`) that replaces the store once an order goes through; `data-p50-back` on a link returns to the store. A store's "Store details" form shows only the fields its chosen theme prints (the rest are under "Other details"), and warns when a field the theme always prints is empty. Save and Publish buttons stay disabled until something has changed. Storefronts → Themes has an editor with Edit and Preview tabs (double-click in the template for placeholders, common blocks and the theme's own files) and an **Import theme** button: a `.zip` (or one `.html` page) with `index.html`, `style.css`, optional `thanks.html`, `theme.json` and pictures/fonts/PDFs is read into the editor, links to its files become `{{theme_url}}path`, `html`/`body` selectors become the theme's wrapper, scripts and forms are dropped, and nothing is saved until Save is pressed; the files are stored with the theme and published to the bucket; every store (and each affiliate, from their own dashboard) sets its name, phone, WhatsApp number and message, email, address, tagline, about text and social links under "Store details", and picks a theme from a gallery drawn with their own details.
+- **Order sources and storefronts**: the older websites the server pulls orders from are replaced by storefronts over time. Everything lives in the same `public.orders` table, under the source's name and tied to the affiliate through their source list, so history carries over. A source's name can't change (it is stamped on its orders); instead a source is "handed over" to a storefront, which stops the pulling and keeps every order.
+- **Website status and performance**: the server visits each affiliate's addresses (and the sites orders are pulled from) every 15 minutes and records whether they answer, how fast, and whether the storefront snippet is on the page; storefront pages count their own loads. Storefronts → Websites shows each store's status, page loads, orders and orders per load; each store, and each affiliate's own dashboard, shows a 30-day chart.
+- **Activity log**: who changed what, for office, agents and affiliates alike, plus storefront orders (logged against the store), storefront publishes and detail changes, and a website going down or coming back. Filter by person, kind of actor or thing.
+- **Times**: every time is stored as an exact moment (UTC, `timestamptz`; the migration `20261117000000_utc_timestamps` reads the older order times as UTC) and the dashboard shows each one in the viewer's own time zone. Grouping and filtering by day, month or year (the overview, charts, store performance, the date filters, the earnings export) cut the day at midnight in Lagos, since that is the business's day. CSV files print times in Lagos time.
 
 ## Local development
 
-You need [Bun](https://bun.sh) and Docker.
+You need [Bun](https://bun.sh), Rust (1.88+) and Docker.
 
 ```bash
 bun install
-docker compose up -d                 # Postgres on :5433, PostgREST on :3001
-./docker/apply-migrations.sh         # replay migrations/*.up.sql (add --fresh to start over)
-docker compose exec -T db psql -U postgres -d deacons < docker/seed-dev.sql
-bun run dev                          # http://localhost:3000
+docker compose up -d db rest                      # Postgres :5433 (PostgREST :3001 is for older apps only)
+./docker/apply-migrations.sh                      # the legacy tables
+docker compose exec -T db psql -U postgres -d deacons < docker/seed-dev.sql   # optional sample data
+docker compose up -d storage                      # RustFS standing in for the public S3 bucket (API :9100, console :9101)
+docker compose up storage-init                    # creates the public-read bucket `deacons` (once); S3_* values: server/.env.example
+
+cd server
+cp .env.example .env                              # set JWT_SECRET (32+ characters)
+cargo run -- migrate                              # the server's own tables
+DEACONS_PASSWORD='choose-one' cargo run -- owner --email you@example.com --name "Your Name"
+cargo run                                         # http://127.0.0.1:8090
+
+cd ..
+bun run dev                                       # the dashboard, http://localhost:3000
 ```
 
-Vite proxies `/rest` to PostgREST (`PG_REST` overrides the default
-`http://localhost:3001`). In development the client calls
-`http://localhost:3000/rest`, set in `pages/credentials.shared.ts`, so the dev server
-has to be on port 3000.
+Each portal has its own sign-in page: `/login` (office), `/agent-login` (agents), `/affiliate-login` (affiliates). The dashboard calls `http://localhost:8090` in development; set `VITE_API_URL` at build time for other addresses. The server must list the dashboard's origin in `CORS_ORIGINS`.
 
-The seed creates an admin, `admin@prep50.com.ng` / `secret123`, plus a dev app client
-and a few orders.
+### Demo data
 
-The background pull runs against the **live** affiliate sites in development as well,
-so real orders will appear in your local database.
+To see every screen filled in, load the demo into the local database (it only talks to the `deacons-manager-db-1` container and **replaces** the orders, agents, affiliates and stock in it):
 
-## Migrations
-
-Migrations live in `migrations/` as `<timestamp>_<name>.up.sql` / `.down.sql`.
-
-- **Local stack:** `./docker/apply-migrations.sh` (a plain ordered replay).
-- **Real databases:** `./scripts/migrate.sh` (uses `sqlx`, which records history in
-  `_sqlx_migrations`). Use `--info` to see what is pending and `--revert` to roll back
-  the latest one. Never replay files with `psql` on a database sqlx manages.
-
-Recent migrations the app depends on:
-
-| Migration | What it adds |
-|---|---|
-| `20250911000000_phone_standardisation` | `normalize_phone()` trigger and the generated `orders.phone_digits` column that phone search uses |
-| `20261014000000_order_archive` | `orders.archived_on`, the `confirm_orders_on_assign` trigger plus a backfill, and dashboard chart functions that leave out archived orders |
-| `20261014010000_user_management` | the user RPCs below, a fixed `refresh_token` (it now checks the token's expiry and that the user still exists), and a unique index on active emails, created only when no duplicates exist |
-| `20261014020000_change_password` | `change_password()` for Settings → Change password |
-
-## Orders
-
-The Orders page (`pages/(authenticated)/orders/+Page.tsx`) fetches one page of 100
-rows at a time from the server. Filters, sort and search all run as part of that query.
-
-- **Status filters:** All, UnConfirmed, Confirmed, UnAssigned, Assigned,
-  PendingDelivery, Delivered and Archived. Only one can be active at a time.
-- **Refiners:** Date range, Affiliate and Category. These can be combined with a status
-  filter. Filters are saved in `localStorage` under `filters`.
-- **Sort:** the ASC/DESC button orders by `created_at` (by `delivered_on` on the
-  Delivered filter). It is saved under `orders_sort`. Use ASC to see the oldest orders
-  first.
-- **Search:** by default it matches the customer name (substring, case-insensitive),
-  the phone number in any format (through `phone_digits`, which holds the last ten
-  digits), and the order number. While you type, a dropdown offers to narrow it to one
-  field (**Order number**, **Customer name** or **Phone**). The chosen field shows as a
-  chip in the box. Without a chip, order numbers match anywhere (`67` finds #67, #767,
-  #1067); with the Order number chip they must match exactly. In an order number `x`
-  stands for any digit, so `1xx` finds #100–#199 with or without the chip. Typing the
-  field also works: `order number: 1727` (or `order: 1727`, `#1727`), `name: Ada`,
-  `phone: 0803`. The same help is shown under the search box. Backspace at the start of the box removes the chip. The rules live in
-  `src/services/orders.service/search.ts`, with tests in `test/search.test.ts`
-  (`bun test test/search.test.ts`). While a search is active it covers all orders and
-  ignores the other filters. The one exception is Archived: with that filter on,
-  search looks only at archived orders.
-- **Confirming and assigning:** assigning an agent also confirms the order. The client
-  does this, and the `confirm_orders_on_assign` trigger enforces it for every write
-  path. After any change the list reloads, so the order leaves views it no longer
-  matches.
-- **Archive:** use this for duplicate submissions. An archived order is hidden from
-  every list and from the dashboard charts but kept on record. Find it under
-  **Archived** and click **Restore** to bring it back. Unconfirmed orders can still be
-  deleted outright.
-- **Copy:** name, phone and order number each have a copy button. It shows an inline
-  "Copied" label instead of an alert.
-
-Saving an order goes through `Order.save()` in `src/services/orders.service/order.ts`.
-It drops the generated `phone_digits` column, which Postgres refuses to accept on
-insert or update, and reports failures with a toast. If a save fails, the card goes
-back to its previous state.
-
-## Dashboard
-
-`pages/(authenticated)/index/+Page.tsx` shows:
-
-- stat tiles for the selected year: orders, delivered, pending, agents and affiliates
-- **Orders per month:** a column chart with delivered and pending stacked
-  (`cummulative_orders_for_affiliate_by_month`)
-- **Orders by affiliate** and **Orders by state:** ranked horizontal bars, top 10
-  plus "others" (`cummulative_orders_by_state`)
-- the last 10 orders, and the books each agent is holding
-
-The charts use Chart.js through `react-chartjs-2`. The colours are a palette checked
-to be colour-blind safe, defined in `VIZ` at the top of the page.
-
-## Agents and affiliates
-
-- **Lists** (`/agents`, `/affiliates`): search by name, phone (any format) or email,
-  with paging; Agents also filters by state.
-- **Profiles:** contact details, orders this month and in total, earnings for the
-  chosen year, books held (agents), order sources (affiliates), and two charts: orders
-  per day for a month and per month for a year, split into delivered and pending.
-  They're built from `get_orders_by_day` / `get_orders_by_month` in
-  `src/hooks/useOrderStats.ts`.
-- **Reports** (`/agents/report/<id>`, `/affiliates/report/<id>`): delivered orders for
-  a month or a whole year, with the delivery charge (agents) or affiliate earning
-  per order, and Print. Both use `src/components/DeliveryReport.tsx`. Affiliate
-  sources are matched ignoring case, as the earnings functions do.
-- **Agent orders** (`/agents/orders/<id>`): that agent's orders through the
-  same order service as the Orders page, filterable by delivery status.
-
-Shared page pieces (header, cards, stat tiles, search box, buttons) live in
-`src/components/ui.tsx`.
-
-## Users
-
-`/users` is for admins only. Staff who open it see an "Admins only" notice, and every
-RPC behind it can only be executed by `admin`. There are two roles: **Staff**
-(`authenticated`: orders, agents, affiliates) and **Admin** (also users and book cost).
-
-- **List** (`/users`): search by name or email, with Active and Removed tabs.
-- **New user** (`/users/create`): name, email, role and an initial password, at least 8
-  characters. The admin shares the password with the person directly.
-- **User page** (`/users/<id>`): edit name, email and role; set a new password; remove
-  or restore the account.
-
-The rules are enforced in the database, so they hold for any client:
-
-| RPC | Notes |
-|---|---|
-| `list_users()` | a set-returning function; filter and sort it like a table (`?id=eq.<uuid>`, `?select=*&order=created_at.desc`) |
-| `create_user(fname, lname, email, password, role)` | email is trimmed and lower-cased, and must not belong to another active user |
-| `update_user(user_id, fname, lname, email, role)` | you can't change your own role, and the last admin can't be demoted |
-| `reset_user_password(user_id, password)` | |
-| `delete_user(user_id)` | soft delete; you can't remove yourself or the last admin |
-| `restore_user(user_id)` | refused if the email has since been given to someone else |
-
-**Changing your own password** (Settings → Change password) calls
-`change_password(current_password, new_password)`. It checks the current password,
-signs out every other session, and returns a new token pair so the current session
-stays signed in.
-
-Changing someone's role or email, resetting their password, or removing them deletes
-their tokens. Their current access token keeps working until it expires (at most an
-hour), after which they have to sign in again.
-
-## Project layout
-
-```
-pages/                    Vike pages (filesystem routing)
-  (authenticated)/        everything behind login; +Layout.tsx registers order sources
-  login/
-src/
-  components/             UI: Order card, CopyButton, Dialog, Pagination, Select, ...
-  services/
-    orders.service/       OrderService (fetch, search, ingest), Order model, sources
-    agents.service.ts
-    affiliate.service.ts
-  utils/                  postgrest client + WithAuth, Carbon (dates), phone, toast
-@types/                   shared model types, observer helpers
-migrations/               SQL migrations (up/down)
-docker/                   local stack: Postgres image, migration runner, seed, checks
-scripts/                  migrate.sh, app client and authenticator setup, one-off data fixes
+```bash
+python3 server/scripts/seed_demo.py
+VITE_DEMO=1 bun run dev        # the sign-in pages then list the demo accounts; click one to fill the form
 ```
 
-## Scripts
+The demo has eight agents with ledgers and a few open stock differences, ninety days of orders from the affiliate sites, nine affiliates with seven storefronts in every website status, page loads, uptime history and an activity log. Accounts (password `Demo1234!`): office `owner|manager|dispatcher|stock|accountant|viewer@demo.test`; agents `chidi|aisha|tunde@demo.test`; affiliates `nanya|winbest|momma@demo.test`. Pressing "Check all websites now" replaces the made-up website checks with real ones.
+
+Checks:
+
+```bash
+bun run typecheck && bun run build                # the dashboard
+cd server && cargo test                           # rules, permissions, parsers
+python3 server/scripts/smoke.py                   # end to end against a running server
+```
+
+`smoke.py` expects the local owner `owner@local.test` with password `localtest123` and creates its own agent, affiliate and store.
+
+## Server commands
 
 | Command | What it does |
 |---|---|
-| `bun run dev` | Vite dev server |
-| `bun run build` | production build into `dist/` |
-| `bun run preview` | serve the production build |
-| `./scripts/migrate.sh` | apply pending migrations to `DATABASE_URL` |
-| `./scripts/register-app-client.sh` | register a third-party app client and its namespaces (run `docker/check-sources.sql` first) |
-| `./scripts/set-authenticator-password.sh` | set the PostgREST `authenticator` password |
-| `bun run scripts/normalize-phones.ts` | one-off phone backfill (dry run unless `--apply`) |
-| `./docker/test-app-client.sh` | end-to-end check of the app-client auth surface |
+| `deacons-server` | run the API (and the order pull when `SYNC_ENABLED=true`) |
+| `deacons-server migrate` | apply the server's migrations (recorded in `server.migration`, safe to repeat) |
+| `deacons-server owner --email … [--name …] [--generate] [--promote]` | create an owner; the password comes from `DEACONS_PASSWORD` (never an argument) or `--generate`; `--promote` makes an existing user an owner |
+| `deacons-server reset-password --email … [--generate]` | set someone's office password and end their sessions |
+
+Existing users are mapped on first migration: the old `admin` role becomes **Owner**, everyone else **Manager**.
 
 ## Deploying
 
-1. Run migrations: `./scripts/migrate.sh --info`, then `./scripts/migrate.sh`.
-2. Build with `bun run build` and serve with `bun run preview` (`admin.prep50.ng` is
-   allowed in `vite.config.ts`). In production the client calls
-   `https://admin.prep50.ng/rest`.
+1. Back up the database. Run the legacy migrations if the database is new (`./scripts/migrate.sh`).
+2. Run `deacons-server migrate` **before** starting the new server (it adds tables and a password-hashing guard so passwords the server hashes aren't hashed twice).
+3. Set the server's environment (see `server/.env.example`): `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS` (the dashboard's address), `PUBLIC_API_URL` (where the server is reached from outside; storefronts send orders there), `SYNC_ENABLED=true`, and the `S3_*` variables for publishing storefronts. Create an owner with the CLI.
+4. Set **Settings → Public API address** (or `PUBLIC_API_URL`) before the first publish, then **Storefronts → Publish all**.
+5. Build the dashboard with `VITE_API_URL=https://your-server bun run build` and serve `dist/client`. Detail pages (`/agents/<id>`) are client routes, so the host must fall back to `index.html` for unknown paths.
+6. Put the server behind TLS (the proxy should pass `X-Forwarded-For`; sign-in and public-order rate limits use it).
+
+Order pulling moves from the browser to the server, so turn off any other copy of the old dashboard that still polls, or orders are fetched twice (they are de-duplicated by source and order number, so the only cost is load).
+
+## Layout
+
+```
+server/                   Rust server: src/{auth,modules,rules.rs,perms.rs}, migrations/, assets/ (storefront loader)
+pages/                    Vike routes: (office)/…, agent/…, affiliate/…, login/
+src/api/                  the one client for the server; session and guards
+src/ui/                   shared components (kit, modal, confirm, toast, books, dialogs)
+src/layouts/              office rail, portal shell
+migrations/               the legacy tables (applied by docker/apply-migrations.sh or scripts/migrate.sh)
+docker/                   local Postgres image, migration replay, seed
+brand.md                  design system and the rules screens carry
+```

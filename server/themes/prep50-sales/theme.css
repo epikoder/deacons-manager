@@ -1,0 +1,89 @@
+/* Prep50 sales page: the long-form landing page of the resource manager (red, serif-free,
+   large type, book covers) as a theme. Written against the base store styles. */
+.p50 {
+	--p50-primary: #ef5350;
+	--p50-primary-text: #fff;
+	--p50-accent: #e57373;
+	--p50-bg: #ffffff;
+	--p50-surface: #ffffff;
+	--p50-text: #444;
+	--p50-muted: #757575;
+	--p50-radius: 6px;
+	font-family: "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+	font-size: 18px;
+	letter-spacing: 0.2px;
+	color: var(--p50-text);
+	background: #fff;
+}
+.sp-container { width: 100%; max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+.sp-red { color: #e57373; }
+.sp-center { text-align: center; }
+.p50 h3 { font-size: clamp(26px, 4.4vw, 38px); font-weight: 400; line-height: 1.25; margin: 28px 0 14px; }
+.p50 h4 { font-size: clamp(22px, 3.4vw, 30px); font-weight: 400; line-height: 1.3; margin: 24px 0 12px; }
+.p50 h5 { font-size: clamp(18px, 2.6vw, 22px); font-weight: 400; line-height: 1.4; margin: 14px 0 8px; }
+.p50 p, .p50 li { font-size: 18px; line-height: 1.9; margin: 0 0 16px; }
+.p50 b { font-size: 1.1em; color: #e57373; font-weight: 700; }
+
+/* top bar */
+.sp-nav { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); position: sticky; top: 0; z-index: 5; }
+.sp-nav .sp-container { height: 60px; display: flex; align-items: center; }
+.sp-logo { color: #e57373; font-size: 28px; font-weight: 500; text-decoration: none; letter-spacing: -0.01em; }
+
+/* banner: three pictures that fade into each other, no script */
+.sp-banner { position: relative; height: clamp(180px, 36vw, 380px); overflow: hidden; background: #e57373; }
+.sp-slide { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; animation: sp-fade 18s infinite; }
+.sp-s2 { animation-delay: 6s; }
+.sp-s3 { animation-delay: 12s; }
+@keyframes sp-fade { 0% { opacity: 0; } 6% { opacity: 1; } 31% { opacity: 1; } 37% { opacity: 0; } 100% { opacity: 0; } }
+.sp-banner-title { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); margin: 0; padding: 0 16px; text-align: center; color: #fff; font-size: clamp(20px, 4vw, 34px); font-weight: 500; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); }
+@media (prefers-reduced-motion: reduce) { .sp-slide { animation: none; } .sp-s1 { opacity: 1; } }
+
+.sp-letter { padding-top: 24px; padding-bottom: 24px; }
+.sp-section { padding: 18px 0; }
+.sp-letter hr { border: 0; border-top: 1px solid #e0e0e0; margin: 18px 0; }
+.sp-list { padding-left: 22px; }
+.sp-list ul { padding-left: 22px; margin: 0 0 8px; }
+.sp-list li { margin-bottom: 4px; }
+.sp-list > li { list-style: none; margin-left: -22px; margin-bottom: 14px; }
+
+/* the books */
+.sp-books { display: grid; gap: 28px; grid-template-columns: repeat(2, minmax(0, 1fr)); place-items: center; margin: 22px 0; }
+@media (min-width: 768px) { .sp-books { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; } }
+.sp-book { text-align: center; }
+.sp-book img { width: 100%; max-width: 200px; height: auto; display: block; margin: 0 auto; border-radius: 2px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
+.sp-book h5 { color: #e57373; font-size: 18px; font-weight: 500; margin: 10px 0 0; }
+
+/* buttons */
+.sp-btn { display: inline-block; background: #ef5350; color: #fff !important; text-decoration: none; font-weight: 500; font-size: 17px; line-height: 1; padding: 18px 34px; border-radius: 2px; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.26); transition: background 0.2s, box-shadow 0.2s; margin: 6px 4px; }
+.sp-btn:hover { background: #e53935; box-shadow: 0 6px 12px rgba(0, 0, 0, 0.28); }
+.sp-ghost { background: #fff; color: #e57373 !important; box-shadow: inset 0 0 0 2px #e57373; }
+.sp-ghost:hover { background: #fdecea; box-shadow: inset 0 0 0 2px #e53935; }
+.sp-wa-btn { background: #1fa855; }
+.sp-wa-btn:hover { background: #178a45; }
+.sp-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.sp-contact a { color: inherit; }
+.sp-contact .sp-btn { color: #fff; }
+
+/* the order form, in the same look: underlined fields, a red submit */
+.sp-card { border-radius: 2px; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16), 0 2px 10px rgba(0, 0, 0, 0.12); padding: 14px 20px; margin-bottom: 18px; }
+.sp-card h5, .sp-card p { margin: 4px 0; }
+.p50 .p50-form { box-shadow: none; padding: 10px; max-width: none; background: transparent; gap: 22px; }
+.p50 .p50-field { font-size: 15px; font-weight: 400; color: #9e9e9e; }
+.p50 .p50-field input, .p50 .p50-field select, .p50 .p50-field textarea { border: 0; border-bottom: 1px solid #9e9e9e; border-radius: 0; background: transparent; padding: 10px 0; font-size: 18px; color: #333; }
+.p50 .p50-field input:focus, .p50 .p50-field select:focus, .p50 .p50-field textarea:focus { outline: 0; border-bottom: 2px solid #ef5350; }
+.p50 .p50-total { background: #fdecea; border-radius: 2px; }
+.p50 .p50-total strong { color: #e53935; }
+.p50 .p50-btn { border-radius: 2px; background: #ef5350; font-weight: 500; padding: 16px 28px; }
+.p50 .p50-btn:hover { background: #e53935; filter: none; }
+.p50 .p50-btn.wa { background: #1fa855; }
+.p50 .p50-err { background: #ff3e3e; color: #fff; border-radius: 6px; text-align: center; }
+.p50 .p50-done { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16); border-radius: 2px; }
+
+.sp-footer { background: #ee6e73; color: rgba(255, 255, 255, 0.9); margin-top: 24px; }
+.sp-footer .sp-container { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; padding-top: 18px; padding-bottom: 18px; font-size: 14px; line-height: 1.6; }
+.sp-footer a { color: #fff; margin-right: 14px; }
+.sp-social { display: flex; flex-wrap: wrap; }
+
+/* the floating WhatsApp button */
+.sp-fab { position: fixed; right: 16px; bottom: 16px; z-index: 10; background: #1fa855; color: #fff; text-decoration: none; font-weight: 500; font-size: 15px; padding: 14px 20px; border-radius: 999px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.sp-fab:hover { background: #178a45; }

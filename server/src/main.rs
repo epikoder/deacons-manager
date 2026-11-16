@@ -1,0 +1,46 @@
+use anyhow::Result;
+use deacons_server::{app, config::Config, db, modules::sync, state::AppState, storage::Storage};
+use salvo::{conn::TcpListener, Listener, Server};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer())
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .init();
+
+    // reqwest and S3 signing need a process-wide TLS provider.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let cfg = Config::from_env()?;
+    let pool = db::connect(&cfg.database_url).await?;
+
+    // `deacons-server migrate` applies the server's migrations and exits.
+    // `deacons-server owner` creates an owner (see modules::team::cli).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("migrate") => {
+            let done = db::migrate(&pool).await?;
+            println!("{}", if done.is_empty() { "nothing to apply".into() } else { format!("applied: {}", done.join(", ")) });
+            return Ok(());
+        }
+        Some("owner") => return deacons_server::modules::team::cli::owner(&pool, &args[1..]).await,
+        Some("reset-password") => return deacons_server::modules::team::cli::reset_password(&pool, &args[1..]).await,
+        Some(other) => anyhow::bail!("unknown command {other:?} (try: migrate, owner, reset-password)"),
+        None => {}
+    }
+
+    // The server never migrates on its own: run `deacons-server migrate` first.
+    let storage = Storage::from_config(&cfg.s3)?;
+    let bind = cfg.bind.clone();
+    let sync_on = cfg.sync_enabled;
+    let state = AppState::new(pool, cfg, storage);
+    if sync_on {
+        tokio::spawn(sync::run(state.clone()));
+        tokio::spawn(deacons_server::modules::health::run(state.clone()));
+    }
+    let service = app::router(state);
+    tracing::info!("listening on {bind}");
+    Server::new(TcpListener::new(bind).bind().await).serve(service).await;
+    Ok(())
+}

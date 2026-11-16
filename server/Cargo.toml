@@ -1,0 +1,38 @@
+[package]
+name = "deacons-server"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "deacons-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+bcrypt = "0.19"
+chrono = { version = "0.4", features = ["serde"] }
+csv = "1"
+hex = "0.4"
+jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto"] }
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rusty-s3 = "0.10"
+salvo = { version = "0.88", features = ["affix-state", "catch-panic", "cors", "logging", "test"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "derive", "runtime-tokio", "tls-rustls", "chrono", "uuid", "json"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+testcontainers = "0.28"

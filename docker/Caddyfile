@@ -1,0 +1,25 @@
+# The edge proxy: it terminates HTTPS and passes every request on to the Deacons server.
+#
+# Affiliates who choose "domain only" point their domain (a CNAME, or an A record for a bare domain) here.
+# Caddy gets a certificate for such a domain the first time it is visited, but only after asking the server
+# whether the domain is registered, so nobody can make it issue certificates for names it doesn't serve.
+#
+#   API_HOST=api.example.com docker compose --profile edge up -d edge
+{
+	on_demand_tls {
+		ask http://server:8090/public/domain-check
+	}
+}
+
+# The dashboard and API's own address: an ordinary certificate.
+{$API_HOST:localhost} {
+	reverse_proxy server:8090
+}
+
+# Every other name that reaches this proxy: a domain an affiliate pointed at us.
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy server:8090
+}

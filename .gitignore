@@ -144,3 +144,6 @@ postgrest.conf
 certs/cert.pem
 certs/private.pem
 bun.lockb
+
+# Rust server
+/server/target/
