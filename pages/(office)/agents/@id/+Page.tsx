@@ -6,7 +6,7 @@ import { useCan } from "@/api/session";
 import { AgentDialog } from "@/ui/agentDialog";
 import { booksText, type Books } from "@/ui/books";
 import { confirmAction } from "@/ui/confirm";
-import { ago, dateTime, naira, num } from "@/ui/format";
+import { ago, date, dateTime, METHOD, naira, num } from "@/ui/format";
 import { useQuery, useTitle } from "@/ui/hooks";
 import { Card, Field, PageHeader, Status, TableState, Tile } from "@/ui/kit";
 import { Modal } from "@/ui/modal";
@@ -20,6 +20,8 @@ interface Detail {
 	entries: Entry[];
 	counts: { id: string; created_at: string; variance: Record<string, number>; status: string; note: string }[];
 	delivery_pay: number;
+	money: { owed: number; owed_orders: number; processing: number; processing_orders: number; paid: number; paid_orders: number; last_paid_on: string | null; oldest_unpaid: string | null };
+	payments: { id: string; reference: string; method: string; status: string; amount: number; order_count: number; created_at: string; paid_at: string | null; note: string }[];
 }
 interface OrderLite {
 	id: string;
@@ -96,15 +98,16 @@ export default function AgentPage() {
 				{a.phone} · {a.state}{a.email ? ` · ${a.email}` : ""}
 			</PageHeader>
 
-			<div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+			<div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
 				<Tile tone={1} shape="sq" label="Books held" value={num(a.held)} hint={a.held < 0 ? "Negative: check the ledger" : "by the ledger"} />
 				<Tile tone={5} shape="cd" label="Open orders" value={num(a.pending)} />
 				<Tile tone={3} shape="di" label="Delivered" value={num(a.delivered)} hint={`${num(a.failed)} failed`} />
 				<Tile tone={2} shape="tr" label="Delivery pay" value={naira(d.delivery_pay)} hint="on delivered orders" />
+				<Tile tone={1} shape="ci" label="Owes the office" value={naira(d.money.owed)} hint={d.money.owed_orders ? `${num(d.money.owed_orders)} orders · oldest ${ago(d.money.oldest_unpaid)}` : `${naira(d.money.paid)} turned in`} />
 			</div>
 
 			<div role="tablist" className="tabs tabs-box w-fit">
-				{[["stock", "Stock"], ["orders", "Orders"], ["checks", `Stock checks${a.open_counts ? ` (${a.open_counts})` : ""}`], ["portal", "Portal login"]].map(([k, l]) => (
+				{[["stock", "Stock"], ["orders", "Orders"], ["payments", "Payments"], ["checks", `Stock checks${a.open_counts ? ` (${a.open_counts})` : ""}`], ["portal", "Portal login"]].map(([k, l]) => (
 					<button key={k} role="tab" className={`tab ${tab === k ? "tab-active" : ""}`} onClick={() => setTab(k!)}>{l}</button>
 				))}
 			</div>
@@ -149,6 +152,27 @@ export default function AgentPage() {
 								</tr>
 							))}
 							<TableState loading={orders.loading} empty={!orders.data?.rows.length} cols={7} emptyText="No orders with this agent" />
+						</tbody>
+					</table>
+				</Card>
+			)}
+
+			{tab === "payments" && (
+				<Card title="Payments" subtitle="Money this agent has turned in for delivered orders (delivery pay kept out)." pad={false} actions={can("payments", true) && d.money.owed_orders > 0 ? <a className="btn btn-sm" href={`/payments?tab=orders&agent=${id}`}>Record a payment</a> : undefined}>
+					<table className="table table-sm">
+						<thead><tr><th>When</th><th>Reference</th><th>Orders</th><th>Amount</th><th>How</th><th>Status</th></tr></thead>
+						<tbody>
+							{d.payments.map((p) => (
+								<tr key={p.id}>
+									<td data-primary data-label="When">{p.paid_at ? dateTime(p.paid_at) : date(p.created_at)}</td>
+									<td data-label="Reference" className="font-mono text-xs">{p.reference}</td>
+									<td data-label="Orders">{num(p.order_count)}</td>
+									<td data-label="Amount" className="font-semibold tabular-nums">{naira(p.amount)}</td>
+									<td data-label="How">{METHOD[p.method] ?? p.method}</td>
+									<td data-label="Status"><Status value={p.status} /></td>
+								</tr>
+							))}
+							<TableState empty={!d.payments.length} cols={6} emptyText="No payments yet" />
 						</tbody>
 					</table>
 				</Card>

@@ -48,6 +48,10 @@ An 8-hour access token (HS256) names a session; a 30-day opaque refresh token is
 
 `modules/health` visits every storefront address (`https://<host>`, also looking for the storefront loader in the page) and every order source's `site_url` each `HEALTH_INTERVAL_SECS` (default 900) when `SYNC_ENABLED=true`, keeping the latest result in `server.health` and a history in `server.health_log` (45 days) for uptime. A page load is counted when a storefront posts to `POST /public/hit` (a few per visitor per half hour). `classify()` turns an address's results into the status (tested). The same address can be both a store's domain and an order source, so checks are keyed by kind and address.
 
+## Payments
+
+Agents turn in the money for delivered orders (`modules/payments`). `payments.remittance` is one payment by one agent (online through Paystack, or recorded by the office, or a command-line backfill) and `payments.remittance_order` holds the many orders in it; `public.orders.payment_status` is `unpaid`, `processing` or `paid`. `settle` is the one place an online payment is confirmed: it asks Paystack (verify), checks amount and currency, and applies the payment and its orders in one transaction; the webhook, the agent's checkout callback, the office's "check with Paystack" and a background pass all call it, and it is idempotent. `gateway.rs` is the only code that talks to Paystack. `deacons-server mark-paid` backfills. Locally, `scripts/mock_paystack.py` stands in for Paystack.
+
 ## Tests
 
-`cargo test` covers the rules, permissions, phone handling and the source parsers. `scripts/smoke.py` exercises the API end to end (roles, agent and affiliate scoping, stock ledger and stocktakes, delivery, storefront orders and publishing, exports, sessions) against a running server.
+`cargo test` covers the rules, permissions, phone handling, webhook signatures and the source parsers. `scripts/smoke_payments.py` runs the whole turn-in flow against the Paystack stand-in. `scripts/smoke.py` exercises the API end to end (roles, agent and affiliate scoping, stock ledger and stocktakes, delivery, storefront orders and publishing, exports, sessions) against a running server.

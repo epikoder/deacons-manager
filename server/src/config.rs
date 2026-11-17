@@ -16,6 +16,23 @@ pub struct Config {
     pub health_interval_secs: u64,
     pub sync_interval_secs: u64,
     pub s3: S3Config,
+    pub paystack: PaystackConfig,
+}
+
+/// Paystack takes the money agents turn in. The secret key stays on the server; the public key is handed to the
+/// browser with each payment. Without a secret key online payment is off (the office can still record payments).
+#[derive(Debug, Clone)]
+pub struct PaystackConfig {
+    pub secret_key: String,
+    pub public_key: String,
+    /// `https://api.paystack.co`; only a test double replaces it.
+    pub base_url: String,
+}
+
+impl PaystackConfig {
+    pub fn enabled(&self) -> bool {
+        !self.secret_key.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -58,6 +75,11 @@ impl Config {
                 access_key: get("S3_ACCESS_KEY").unwrap_or_default(),
                 secret_key: get("S3_SECRET_KEY").unwrap_or_default(),
                 public_url: get("S3_BUCKET_URL").unwrap_or_default().trim_end_matches('/').to_string(),
+            },
+            paystack: PaystackConfig {
+                secret_key: get("PAYSTACK_SECRET_KEY").unwrap_or_default(),
+                public_key: get("PAYSTACK_PUBLIC_KEY").unwrap_or_default(),
+                base_url: get("PAYSTACK_BASE_URL").unwrap_or_else(|| "https://api.paystack.co".into()).trim_end_matches('/').to_string(),
             },
         })
     }

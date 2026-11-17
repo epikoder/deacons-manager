@@ -26,7 +26,7 @@ export default function Activity() {
 				</select>
 				<select className="select select-sm w-44" value={entity} onChange={(e) => setEntity(e.target.value)} aria-label="What">
 					<option value="">Everything</option>
-					{["order", "agent", "affiliate", "storefront", "product", "theme", "user", "role", "setting", "source", "export", "office", "agent_account"].map((e) => <option key={e}>{e}</option>)}
+					{["order", "payment", "agent", "affiliate", "storefront", "product", "theme", "user", "role", "setting", "source", "export", "office", "agent_account"].map((e) => <option key={e}>{e}</option>)}
 				</select>
 			</div>
 			<div>

@@ -12,6 +12,7 @@ use crate::{
     error::{ApiError, Reply, Res},
     modules::{
         orders::{OrderFilter, ORDER_SELECT, ORDER_WHERE, OrderRow},
+        payments,
         stock::{self, EntryRow},
     },
     state::app,
@@ -25,6 +26,8 @@ pub fn router() -> Router {
         .push(Router::with_path("variances.csv").get(variances_csv))
         .push(Router::with_path("affiliates.csv").get(affiliates_csv))
         .push(Router::with_path("earnings.csv").get(earnings_csv))
+        .push(Router::with_path("payments.csv").get(payments_csv))
+        .push(Router::with_path("payment-orders.csv").get(payment_lines_csv))
 }
 
 pub fn today() -> String {
@@ -121,18 +124,23 @@ async fn orders_csv(req: &mut Request, depot: &mut Depot) -> Res {
                 o.office_charge.map(|v| v.to_string()).unwrap_or_default(),
                 o.delivery_cost.map(|v| v.to_string()).unwrap_or_default(),
                 o.earning.map(|v| v.to_string()).unwrap_or_default(),
-                o.delivery_status.unwrap_or_default(),
+                o.delivery_status.clone().unwrap_or_default(),
                 o.agent_name.unwrap_or_default(),
                 stamp(o.confirmed_on),
                 stamp(o.assigned_on),
                 stamp(o.delivered_on),
                 o.failed_reason.unwrap_or_default(),
                 o.note.unwrap_or_default(),
+                if o.delivery_status.as_deref() == Some("delivered") { o.payment_status.clone() } else { String::new() },
+                o.amount_due.map(|v| v.to_string()).unwrap_or_default(),
+                o.paid_amount.map(|v| v.to_string()).unwrap_or_default(),
+                stamp(o.paid_on),
+                o.payment_reference.unwrap_or_default(),
             ]
         })
         .collect();
     let bytes = to_csv(
-        &["Source", "Order", "Placed", "Customer", "Phone", "Email", "State", "Address", "Item", "Books", "Amount", "Office charge", "Delivery pay", "Affiliate earning", "Status", "Agent", "Confirmed", "Assigned", "Delivered", "Failed because", "Note"],
+        &["Source", "Order", "Placed", "Customer", "Phone", "Email", "State", "Address", "Item", "Books", "Amount", "Office charge", "Delivery pay", "Affiliate earning", "Status", "Agent", "Confirmed", "Assigned", "Delivered", "Failed because", "Note", "Payment", "To turn in", "Turned in", "Paid on", "Payment reference"],
         data,
     )?;
     record(depot, "orders").await;
@@ -151,6 +159,8 @@ struct AgentExport {
     failed: i64,
     pay: i64,
     open_counts: i64,
+    owed: i64,
+    paid: i64,
 }
 
 #[handler]
@@ -163,13 +173,15 @@ async fn agents_csv(depot: &mut Depot) -> Res {
             (SELECT count(*) FROM public.orders o WHERE o.agent_id = a.id AND o.archived_on IS NULL AND o.delivery_status = 'delivered') AS delivered,
             (SELECT count(*) FROM public.orders o WHERE o.agent_id = a.id AND o.archived_on IS NULL AND o.delivery_status = 'failed') AS failed,
             coalesce((SELECT sum(delivery_cost) FROM public.orders o WHERE o.agent_id = a.id AND o.delivery_status = 'delivered'), 0)::bigint AS pay,
-            (SELECT count(*) FROM stock.count c WHERE c.agent_id = a.id AND c.status = 'open') AS open_counts
+            (SELECT count(*) FROM stock.count c WHERE c.agent_id = a.id AND c.status = 'open') AS open_counts,
+            coalesce((SELECT sum(greatest(o.order_amount - greatest(coalesce(o.delivery_cost, 0), 0), 0)) FROM public.orders o WHERE o.agent_id = a.id AND o.archived_on IS NULL AND o.delivery_status = 'delivered' AND o.payment_status <> 'paid'), 0)::bigint AS owed,
+            coalesce((SELECT sum(ro.amount) FROM public.orders o JOIN payments.remittance_order ro ON ro.remittance_id = o.payment_id AND ro.order_id = o._id WHERE o.agent_id = a.id AND o.payment_status = 'paid'), 0)::bigint AS paid
          FROM public.agents a ORDER BY lower(a.fullname)",
     )
     .fetch_all(&state.db)
     .await?;
-    let data = rows.into_iter().map(|a| vec![a.fullname, a.phone, a.email.unwrap_or_default(), a.state, a.held.to_string(), a.pending.to_string(), a.delivered.to_string(), a.failed.to_string(), a.pay.to_string(), a.open_counts.to_string()]).collect();
-    let bytes = to_csv(&["Agent", "Phone", "Email", "State", "Books held", "Open orders", "Delivered", "Failed", "Delivery pay", "Open stock differences"], data)?;
+    let data = rows.into_iter().map(|a| vec![a.fullname, a.phone, a.email.unwrap_or_default(), a.state, a.held.to_string(), a.pending.to_string(), a.delivered.to_string(), a.failed.to_string(), a.pay.to_string(), a.open_counts.to_string(), a.owed.to_string(), a.paid.to_string()]).collect();
+    let bytes = to_csv(&["Agent", "Phone", "Email", "State", "Books held", "Open orders", "Delivered", "Failed", "Delivery pay", "Open stock differences", "Owes the office", "Turned in"], data)?;
     record(depot, "agents").await;
     Ok(Reply::csv(format!("agents-{}.csv", today()), bytes))
 }
@@ -260,4 +272,76 @@ async fn earnings_csv(depot: &mut Depot) -> Res {
     let bytes = to_csv(&["Month", "Affiliate", "Delivered orders", "Revenue", "Earned"], data)?;
     record(depot, "earnings").await;
     Ok(Reply::csv(format!("earnings-{}.csv", today()), bytes))
+}
+
+/// Payments received (and started), one row each, newest first. Takes the same filters as the payments list.
+#[handler]
+async fn payments_csv(req: &mut Request, depot: &mut Depot) -> Res {
+    let state = app(depot).clone();
+    let s = |k: &str| req.query::<String>(k).unwrap_or_default().trim().to_string();
+    let (status, method) = (s("status"), s("method"));
+    let agent: Option<uuid::Uuid> = req.query::<String>("agent_id").and_then(|v| uuid::Uuid::parse_str(&v).ok());
+    let from: Option<chrono::NaiveDate> = req.query::<String>("from").and_then(|v| v.parse().ok());
+    let to: Option<chrono::NaiveDate> = req.query::<String>("to").and_then(|v| v.parse().ok());
+    let rows: Vec<payments::Remittance> = sqlx::query_as(&format!(
+        "{} WHERE ($1 = '' OR r.status = $1) AND ($2 = '' OR r.method = $2) AND ($3::uuid IS NULL OR r.agent_id = $3)
+           AND ($4::date IS NULL OR (r.created_at AT TIME ZONE 'Africa/Lagos')::date >= $4) AND ($5::date IS NULL OR (r.created_at AT TIME ZONE 'Africa/Lagos')::date <= $5) ORDER BY r.created_at DESC LIMIT 50000",
+        payments::REMITTANCE_SELECT
+    ))
+    .bind(&status)
+    .bind(&method)
+    .bind(agent)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&state.db)
+    .await?;
+    let data = rows
+        .into_iter()
+        .map(|p| vec![stamp_utc(Some(p.created_at)), p.reference, p.agent_name, p.method, p.status, p.order_count.to_string(), p.amount.to_string(), p.channel.unwrap_or_default(), stamp_utc(p.paid_at), p.note, p.actor_name])
+        .collect();
+    let bytes = to_csv(&["Started", "Reference", "Agent", "How", "Status", "Orders", "Amount", "Channel", "Paid on", "Note", "By"], data)?;
+    record(depot, "payments").await;
+    Ok(Reply::csv(format!("payments-{}.csv", today()), bytes))
+}
+
+#[derive(FromRow)]
+struct LineRow {
+    reference: String,
+    agent: String,
+    method: String,
+    paid_at: Option<chrono::DateTime<chrono::Utc>>,
+    number: String,
+    source: String,
+    customer: Option<String>,
+    delivered_on: Option<chrono::DateTime<chrono::Utc>>,
+    order_amount: i32,
+    delivery_cost: i32,
+    amount: i32,
+}
+
+/// Every order turned in, one row each, with the payment it was in (successful payments only).
+#[handler]
+async fn payment_lines_csv(req: &mut Request, depot: &mut Depot) -> Res {
+    let state = app(depot).clone();
+    let agent: Option<uuid::Uuid> = req.query::<String>("agent_id").and_then(|v| uuid::Uuid::parse_str(&v).ok());
+    let from: Option<chrono::NaiveDate> = req.query::<String>("from").and_then(|v| v.parse().ok());
+    let to: Option<chrono::NaiveDate> = req.query::<String>("to").and_then(|v| v.parse().ok());
+    let rows: Vec<LineRow> = sqlx::query_as(
+        "SELECT r.reference, a.fullname AS agent, r.method, o.paid_on AS paid_at, o.id AS number, o.source, o.fullname AS customer, o.delivered_on, ro.order_amount, ro.delivery_cost, ro.amount
+         FROM payments.remittance_order ro JOIN payments.remittance r ON r.id = ro.remittance_id AND r.status = 'success' JOIN public.agents a ON a.id = r.agent_id JOIN public.orders o ON o._id = ro.order_id AND o.payment_id = r.id
+         WHERE ($1::uuid IS NULL OR r.agent_id = $1) AND ($2::date IS NULL OR (o.paid_on AT TIME ZONE 'Africa/Lagos')::date >= $2) AND ($3::date IS NULL OR (o.paid_on AT TIME ZONE 'Africa/Lagos')::date <= $3)
+         ORDER BY o.paid_on DESC, o.id LIMIT 200000",
+    )
+    .bind(agent)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&state.db)
+    .await?;
+    let data = rows
+        .into_iter()
+        .map(|l| vec![stamp_utc(l.paid_at), l.reference, l.agent, l.method, l.source, l.number, l.customer.unwrap_or_default(), stamp_utc(l.delivered_on), l.order_amount.to_string(), l.delivery_cost.to_string(), l.amount.to_string()])
+        .collect();
+    let bytes = to_csv(&["Paid on", "Payment", "Agent", "How", "Source", "Order", "Customer", "Delivered", "Order amount", "Delivery pay kept", "Turned in"], data)?;
+    record(depot, "payment-orders").await;
+    Ok(Reply::csv(format!("payment-orders-{}.csv", today()), bytes))
 }

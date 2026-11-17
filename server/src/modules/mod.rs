@@ -13,6 +13,7 @@ pub mod exports;
 pub mod health;
 pub mod orders;
 pub mod overview;
+pub mod payments;
 pub mod public;
 pub mod settings;
 pub mod stock;
@@ -27,6 +28,7 @@ pub fn office_router() -> Router {
         .push(Router::with_path("subjects").get(orders::subjects))
         .push(Router::with_path("agents").push(agents::router()))
         .push(Router::with_path("stock").push(stock::router()))
+        .push(Router::with_path("payments").push(payments::router()))
         .push(Router::with_path("affiliates").push(affiliates::router()))
         .push(Router::with_path("storefront").push(storefront::router()))
         .push(Router::with_path("exports").push(exports::router()))

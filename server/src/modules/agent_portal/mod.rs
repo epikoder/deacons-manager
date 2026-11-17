@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     audit, auth,
     error::{ApiError, Reply, Res},
-    modules::{exports, orders, stock},
+    modules::{exports, orders, payments, stock},
     state::app,
     util::paging,
 };
@@ -28,6 +28,7 @@ pub fn router() -> Router {
         .push(Router::with_path("orders/{id}/fail").post(fail))
         .push(Router::with_path("orders/{id}/note").post(save_note))
         .push(Router::with_path("sales").post(record_sale))
+        .push(Router::with_path("payments").push(payments::agent::router()))
         .push(Router::with_path("ledger").get(ledger))
         .push(Router::with_path("counts").get(counts).post(create_count))
         .push(Router::with_path("export/orders.csv").get(export_orders))
@@ -52,10 +53,15 @@ struct AgentOrder {
     delivered_on: Option<chrono::DateTime<chrono::Utc>>,
     failed_reason: Option<String>,
     agent_note: Option<String>,
+    payment_status: String,
+    paid_on: Option<chrono::DateTime<chrono::Utc>>,
+    /// What to turn in for it once delivered: the amount less your delivery pay.
+    amount_due: Option<i64>,
 }
 
 const ORDER_SELECT: &str = "SELECT o._id AS id, o.id AS number, o.fullname, o.phone, o.item, o.order_amount, o.address, o.state, coalesce(o.delivery_status, 'pending') AS delivery_status, o.delivery_cost,
-    o.books::jsonb AS books, o.assigned_on, o.delivered_on, o.failed_reason, o.agent_note FROM public.orders o";
+    o.books::jsonb AS books, o.assigned_on, o.delivered_on, o.failed_reason, o.agent_note,
+    o.payment_status, o.paid_on, CASE WHEN o.delivery_status = 'delivered' THEN greatest(o.order_amount - greatest(coalesce(o.delivery_cost, 0), 0), 0)::bigint END AS amount_due FROM public.orders o";
 
 fn order_id(req: &Request) -> Result<Uuid, ApiError> {
     req.param::<String>("id").and_then(|s| Uuid::parse_str(&s).ok()).ok_or_else(|| ApiError::bad("that isn't a valid order id"))
@@ -87,6 +93,7 @@ async fn summary(depot: &mut Depot) -> Res {
         "orders": { "pending": pending, "delivered": delivered, "failed": failed },
         "delivery_pay": pay,
         "sold_direct": sold.unwrap_or(0),
+        "money": payments::agent_money(&state.db, me.agent_id).await?,
         "last_count": last_count.map(|(id, status, at)| json!({ "id": id, "status": status, "at": at })),
     })))
 }
@@ -98,12 +105,15 @@ async fn list_orders(req: &mut Request, depot: &mut Depot) -> Res {
     let (page, per, offset) = paging(req.query("page"), req.query("per_page"));
     let status = req.query::<String>("status").unwrap_or_default();
     let q = req.query::<String>("q").unwrap_or_default();
-    let filter = " WHERE o.agent_id = $1 AND o.archived_on IS NULL AND ($2 = '' OR coalesce(o.delivery_status,'pending') = $2) AND ($3 = '' OR o.fullname ILIKE '%' || $3 || '%' OR o.address ILIKE '%' || $3 || '%' OR o.id = $3)";
-    let (total,): (i64,) = sqlx::query_as(&format!("SELECT count(*) FROM public.orders o{filter}")).bind(me.agent_id).bind(&status).bind(q.trim()).fetch_one(&state.db).await?;
-    let rows: Vec<AgentOrder> = sqlx::query_as(&format!("{ORDER_SELECT}{filter} ORDER BY (coalesce(o.delivery_status,'pending') = 'pending') DESC, o.assigned_on DESC NULLS LAST, o._id LIMIT $4 OFFSET $5"))
+    let payment = req.query::<String>("payment").unwrap_or_default();
+    let filter = " WHERE o.agent_id = $1 AND o.archived_on IS NULL AND ($2 = '' OR coalesce(o.delivery_status,'pending') = $2) AND ($3 = '' OR o.fullname ILIKE '%' || $3 || '%' OR o.address ILIKE '%' || $3 || '%' OR o.id = $3)
+        AND ($4 = '' OR (o.delivery_status = 'delivered' AND o.payment_status = $4))";
+    let (total,): (i64,) = sqlx::query_as(&format!("SELECT count(*) FROM public.orders o{filter}")).bind(me.agent_id).bind(&status).bind(q.trim()).bind(&payment).fetch_one(&state.db).await?;
+    let rows: Vec<AgentOrder> = sqlx::query_as(&format!("{ORDER_SELECT}{filter} ORDER BY (coalesce(o.delivery_status,'pending') = 'pending') DESC, o.assigned_on DESC NULLS LAST, o._id LIMIT $5 OFFSET $6"))
         .bind(me.agent_id)
         .bind(&status)
         .bind(q.trim())
+        .bind(&payment)
         .bind(per)
         .bind(offset)
         .fetch_all(&state.db)
@@ -275,15 +285,18 @@ async fn export_orders(depot: &mut Depot) -> Res {
                 o.item,
                 exports::books_text(&o.books),
                 o.order_amount.to_string(),
-                o.delivery_status.unwrap_or_default(),
+                o.delivery_status.clone().unwrap_or_default(),
                 exports::stamp(o.assigned_on),
                 exports::stamp(o.delivered_on),
                 o.failed_reason.unwrap_or_default(),
                 o.delivery_cost.map(|c| c.to_string()).unwrap_or_default(),
+                o.amount_due.map(|c| c.to_string()).unwrap_or_default(),
+                if o.delivery_status.as_deref() == Some("delivered") { o.payment_status.clone() } else { String::new() },
+                exports::stamp(o.paid_on),
             ]
         })
         .collect();
-    let bytes = exports::to_csv(&["Order", "Customer", "Phone", "State", "Address", "Item", "Books", "Amount", "Status", "Assigned", "Delivered", "Failed because", "Delivery pay"], data)?;
+    let bytes = exports::to_csv(&["Order", "Customer", "Phone", "State", "Address", "Item", "Books", "Amount", "Status", "Assigned", "Delivered", "Failed because", "Delivery pay", "To turn in", "Payment", "Paid on"], data)?;
     Ok(Reply::csv(format!("my-orders-{}.csv", exports::today()), bytes))
 }
 

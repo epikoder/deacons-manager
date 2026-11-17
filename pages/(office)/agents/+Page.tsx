@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { download, get, qs } from "@/api/client";
 import { useCan } from "@/api/session";
-import { ago, num } from "@/ui/format";
+import { ago, naira, num } from "@/ui/format";
 import { useDebounced, useQuery, useTitle } from "@/ui/hooks";
 import { Icon } from "@/ui/icons";
 import { PageHeader, TableState } from "@/ui/kit";
@@ -51,7 +51,7 @@ export default function Agents() {
 			<div>
 				<table className="table table-sm">
 					<thead>
-						<tr><th>Agent</th><th>State</th><th>Books held</th><th>Open orders</th><th>Delivered</th><th>Failed</th><th>Stock check</th><th>Portal</th></tr>
+						<tr><th>Agent</th><th>State</th><th>Books held</th><th>Open orders</th><th>Delivered</th><th>Failed</th><th>Owes</th><th>Stock check</th><th>Portal</th></tr>
 					</thead>
 					<tbody>
 						{list.data?.map((a) => (
@@ -65,13 +65,14 @@ export default function Agents() {
 								<td data-label="Open orders">{num(a.pending)}</td>
 								<td data-label="Delivered">{num(a.delivered)}</td>
 								<td data-label="Failed">{num(a.failed)}</td>
+								<td data-label="Owes" className={`tabular-nums ${a.owed > 0 ? "font-semibold" : "text-base-content/50"}`}>{a.owed > 0 ? naira(a.owed) : "—"}</td>
 								<td data-label="Stock check">{a.open_counts ? <span className="badge badge-sm badge-warning">{a.open_counts} to review</span> : <span className="text-base-content/50">—</span>}</td>
 								<td data-label="Portal">
 									{a.login_status ? <span className={`badge badge-sm ${a.login_status === "active" ? "badge-success" : "badge-ghost"}`}>{a.login_status === "active" ? `Active · ${ago(a.last_login_at)}` : "Disabled"}</span> : <span className="text-base-content/50">No login</span>}
 								</td>
 							</tr>
 						))}
-						<TableState loading={list.loading} error={list.error} empty={!list.data?.length} cols={8} emptyText="No agents match" hint="Add the people who deliver books." onRetry={list.reload} />
+						<TableState loading={list.loading} error={list.error} empty={!list.data?.length} cols={9} emptyText="No agents match" hint="Add the people who deliver books." onRetry={list.reload} />
 					</tbody>
 				</table>
 			</div>

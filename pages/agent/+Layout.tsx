@@ -8,6 +8,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 			nav={[
 				{ href: "/agent", label: "Deliveries", icon: "truck" },
 				{ href: "/agent/stock", label: "My stock", icon: "stock" },
+				{ href: "/agent/payments", label: "Payments", icon: "wallet" },
 			]}
 		>
 			{children}

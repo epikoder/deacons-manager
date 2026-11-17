@@ -56,6 +56,22 @@ export const STATUS: Record<string, { label: string; badge: string }> = {
 	dismissed: { label: "Dismissed", badge: "badge-ghost" },
 	active: { label: "Active", badge: "badge-success" },
 	disabled: { label: "Disabled", badge: "badge-ghost" },
+	// Whether an order's money has been turned in, and what became of a payment.
+	unpaid: { label: "To turn in", badge: "badge-warning" },
+	processing: { label: "Being paid", badge: "badge-info" },
+	paid: { label: "Paid", badge: "badge-success" },
+	success: { label: "Received", badge: "badge-success" },
+	abandoned: { label: "Not completed", badge: "badge-ghost" },
+};
+
+/** The same, short, for charts and tight spaces. */
+export const METHOD_SHORT: Record<string, string> = { paystack: "Online", manual: "Recorded", backfill: "Older orders" };
+
+/** How a payment was made. */
+export const METHOD: Record<string, string> = {
+	paystack: "Online (Paystack)",
+	manual: "Recorded by the office",
+	backfill: "Marked paid (older orders)",
 };
 
 export const KIND: Record<string, string> = {

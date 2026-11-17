@@ -12,6 +12,8 @@ const FILES = [
 	{ file: "stock-ledger.csv", title: "Stock ledger", text: "Every movement of books, including voided lines and who recorded them.", dates: true },
 	{ file: "variances.csv", title: "Stock differences", text: "Every stock check: what the agent said, what the ledger said, and how it was settled." },
 	{ file: "affiliates.csv", title: "Affiliates", text: "Each affiliate with their orders, revenue and earnings to date." },
+	{ file: "payments.csv", title: "Payments", text: "Every payment an agent made or the office recorded: who, how much, how and when. Filter by dates below.", dates: true },
+	{ file: "payment-orders.csv", title: "Orders turned in", text: "Every order whose money has been turned in, with the payment it was in. Filter by dates below.", dates: true },
 	{ file: "earnings.csv", title: "Earnings by month", text: "Delivered orders by month and affiliate: what each is owed." },
 ];
 
@@ -30,7 +32,7 @@ export default function Exports() {
 			<div className="flex flex-wrap items-end gap-3">
 				<label className="text-xs font-medium">From<input type="date" className="input input-sm mt-1 block w-40" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
 				<label className="text-xs font-medium">To<input type="date" className="input input-sm mt-1 block w-40" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-				<p className="pb-2 text-xs text-base-content/60">Dates apply to orders and the stock ledger.</p>
+				<p className="pb-2 text-xs text-base-content/60">Dates apply to orders, payments and the stock ledger.</p>
 			</div>
 			<div className="grid gap-5 md:grid-cols-2">
 				{FILES.map((f) => (

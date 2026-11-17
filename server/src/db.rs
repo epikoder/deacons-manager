@@ -19,6 +19,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("20261116000100_theme_assets", include_str!("../migrations/20261116000100_theme_assets.sql")),
     ("20261116000200_domain_mode", include_str!("../migrations/20261116000200_domain_mode.sql")),
     ("20261117000000_utc_timestamps", include_str!("../migrations/20261117000000_utc_timestamps.sql")),
+    ("20261118000000_payments", include_str!("../migrations/20261118000000_payments.sql")),
 ];
 
 pub async fn connect(url: &str) -> Result<PgPool> {

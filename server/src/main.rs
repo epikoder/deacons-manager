@@ -26,7 +26,8 @@ async fn main() -> Result<()> {
         }
         Some("owner") => return deacons_server::modules::team::cli::owner(&pool, &args[1..]).await,
         Some("reset-password") => return deacons_server::modules::team::cli::reset_password(&pool, &args[1..]).await,
-        Some(other) => anyhow::bail!("unknown command {other:?} (try: migrate, owner, reset-password)"),
+        Some("mark-paid") => return deacons_server::modules::payments::cli::mark_all_paid(&pool, &args[1..]).await,
+        Some(other) => anyhow::bail!("unknown command {other:?} (try: migrate, owner, reset-password, mark-paid)"),
         None => {}
     }
 
@@ -38,6 +39,9 @@ async fn main() -> Result<()> {
     if sync_on {
         tokio::spawn(sync::run(state.clone()));
         tokio::spawn(deacons_server::modules::health::run(state.clone()));
+    }
+    if state.cfg.paystack.enabled() {
+        tokio::spawn(deacons_server::modules::payments::run(state.clone()));
     }
     let service = app::router(state);
     tracing::info!("listening on {bind}");

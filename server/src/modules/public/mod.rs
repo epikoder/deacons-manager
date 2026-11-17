@@ -24,6 +24,7 @@ pub fn router() -> Router {
         .push(Router::with_path("hit").post(hit))
         .push(Router::with_path("domain-check").get(crate::edge::domain_check))
         .push(Router::with_path("assets/{**rest}").get(asset))
+        .push(crate::modules::payments::public_router())
 }
 
 #[handler]

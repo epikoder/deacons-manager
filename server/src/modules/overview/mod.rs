@@ -46,6 +46,20 @@ async fn overview(req: &mut Request, depot: &mut Depot) -> Res {
     .fetch_one(db)
     .await?;
 
+    // Money agents still have to turn in (all time: a debt doesn't end with the year) and what came in this year.
+    let money: Value = sqlx::query_scalar(
+        "SELECT row_to_json(t)::jsonb FROM (SELECT
+            coalesce(sum(greatest(o.order_amount - greatest(coalesce(o.delivery_cost, 0), 0), 0)) FILTER (WHERE o.payment_status = 'unpaid'), 0)::bigint AS owed,
+            count(*) FILTER (WHERE o.payment_status = 'unpaid') AS owed_orders,
+            coalesce(sum(greatest(o.order_amount - greatest(coalesce(o.delivery_cost, 0), 0), 0)) FILTER (WHERE o.payment_status = 'processing'), 0)::bigint AS processing,
+            coalesce(sum(ro.amount) FILTER (WHERE o.payment_status = 'paid' AND extract(year FROM o.paid_on AT TIME ZONE 'Africa/Lagos')::int = $1), 0)::bigint AS paid_year
+          FROM public.orders o LEFT JOIN payments.remittance_order ro ON ro.remittance_id = o.payment_id AND ro.order_id = o._id
+          WHERE o.delivery_status = 'delivered' AND o.archived_on IS NULL AND o.agent_id IS NOT NULL) t",
+    )
+    .bind(year)
+    .fetch_one(db)
+    .await?;
+
     let months = rows(
         db,
         "SELECT to_char(m, 'YYYY-MM') AS month, count(o._id) AS orders, count(o._id) FILTER (WHERE o.delivery_status = 'delivered') AS delivered, coalesce(sum(o.order_amount) FILTER (WHERE o.delivery_status = 'delivered'), 0)::bigint AS revenue
@@ -110,5 +124,5 @@ async fn overview(req: &mut Request, depot: &mut Depot) -> Res {
     .await?;
 
     let years: Vec<i32> = sqlx::query_scalar("SELECT DISTINCT extract(year FROM created_at AT TIME ZONE 'Africa/Lagos')::int FROM public.orders ORDER BY 1 DESC").fetch_all(db).await?;
-    Ok(Reply::ok(json!({ "year": year, "years": years, "totals": totals, "months": months, "sources": sources, "states": states_out, "regions": regions, "stock": stock, "recent": recent, "site_problems": crate::modules::health::problems(db).await? })))
+    Ok(Reply::ok(json!({ "year": year, "years": years, "totals": totals, "money": money, "months": months, "sources": sources, "states": states_out, "regions": regions, "stock": stock, "recent": recent, "site_problems": crate::modules::health::problems(db).await? })))
 }

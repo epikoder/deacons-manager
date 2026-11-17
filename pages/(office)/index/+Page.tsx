@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { get, qs } from "@/api/client";
-import { useSession } from "@/api/session";
+import { useCan, useSession } from "@/api/session";
 import { useQuery, useTitle } from "@/ui/hooks";
 import { Bars, Card, MonthChart, PageHeader, Status, Tile } from "@/ui/kit";
 import { dateTime, greeting, naira, num } from "@/ui/format";
@@ -9,6 +9,7 @@ interface Overview {
 	year: number;
 	years: number[];
 	totals: { orders: number; unconfirmed: number; unassigned: number; with_agents: number; delivered: number; failed: number; revenue: number; affiliate_earnings: number; delivery_pay: number; office_charges: number };
+	money: { owed: number; owed_orders: number; processing: number; paid_year: number };
 	months: { month: string; orders: number; delivered: number; revenue: number }[];
 	sources: { source: string; orders: number; delivered: number; revenue: number }[];
 	states: { state: string; region: string; orders: number; delivered: number; pending: number }[];
@@ -21,6 +22,7 @@ interface Overview {
 export default function Page() {
 	useTitle("Overview");
 	const user = useSession()?.user;
+	const can = useCan();
 	const [year, setYear] = useState<number>();
 	const q = useQuery(() => get<Overview>(`/api/overview${qs({ year })}`), [year]);
 	const d = q.data;
@@ -88,6 +90,16 @@ export default function Page() {
 					<Tile i={4} tone={2} shape="ci" label="Owed to affiliates" value={naira(t?.affiliate_earnings)} hint={`Agents’ delivery pay ${naira(t?.delivery_pay)}`} />
 				</div>
 			</div>
+
+			{can("payments") && (
+				<Card title="Money from agents" subtitle="What agents still have to turn in for the orders they delivered, and what has come in." actions={<a className="btn btn-sm" href="/payments">Open payments</a>}>
+					<div className="grid gap-4 sm:grid-cols-3">
+						<div><p className="text-xs font-semibold text-base-content/55">Owed by agents</p><p className="disp text-4xl">{naira(d?.money.owed)}</p><p className="text-sm text-base-content/60">{num(d?.money.owed_orders)} delivered orders</p></div>
+						<div><p className="text-xs font-semibold text-base-content/55">Being paid now</p><p className="disp text-4xl">{naira(d?.money.processing)}</p><p className="text-sm text-base-content/60">in open online payments</p></div>
+						<div><p className="text-xs font-semibold text-base-content/55">Turned in {d?.year}</p><p className="disp text-4xl">{naira(d?.money.paid_year)}</p><p className="text-sm text-base-content/60">online and recorded</p></div>
+					</div>
+				</Card>
+			)}
 
 			<div className="grid gap-5 lg:grid-cols-3">
 				<div className="lg:col-span-2">

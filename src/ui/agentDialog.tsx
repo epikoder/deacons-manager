@@ -17,6 +17,7 @@ export interface AgentRow {
 	delivered: number;
 	failed: number;
 	open_counts: number;
+	owed: number;
 	login_email: string | null;
 	login_status: string | null;
 	last_login_at: string | null;

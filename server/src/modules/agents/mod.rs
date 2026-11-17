@@ -11,7 +11,7 @@ use crate::{
     audit, auth,
     auth::{end_all_sessions, Kind},
     error::{ApiError, Reply, Res},
-    modules::stock,
+    modules::{payments, stock},
     rules,
     state::app,
     util,
@@ -39,6 +39,8 @@ struct AgentRow {
     delivered: i64,
     failed: i64,
     open_counts: i64,
+    /// Money to turn in: delivered orders not yet paid for, less the agent's delivery pay.
+    owed: i64,
     login_email: Option<String>,
     login_status: Option<String>,
     last_login_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -51,6 +53,7 @@ const AGENT_SELECT: &str = "SELECT a.id, a.fullname, a.phone, a.email, a.state,
     (SELECT count(*) FROM public.orders o WHERE o.agent_id = a.id AND o.archived_on IS NULL AND o.delivery_status = 'delivered') AS delivered,
     (SELECT count(*) FROM public.orders o WHERE o.agent_id = a.id AND o.archived_on IS NULL AND o.delivery_status = 'failed') AS failed,
     (SELECT count(*) FROM stock.count c WHERE c.agent_id = a.id AND c.status = 'open') AS open_counts,
+    coalesce((SELECT sum(greatest(o.order_amount - greatest(coalesce(o.delivery_cost, 0), 0), 0)) FROM public.orders o WHERE o.agent_id = a.id AND o.archived_on IS NULL AND o.delivery_status = 'delivered' AND o.payment_status <> 'paid'), 0)::bigint AS owed,
     l.email AS login_email, l.status AS login_status, l.last_login_at, a.created_at
     FROM public.agents a LEFT JOIN stock.agent_account l ON l.agent_id = a.id";
 
@@ -84,7 +87,9 @@ async fn show(req: &mut Request, depot: &mut Depot) -> Res {
     let entries: Vec<stock::EntryRow> = sqlx::query_as(&format!("{} WHERE e.agent_id = $1 ORDER BY e.created_at DESC LIMIT 50", stock::ENTRY_SELECT)).bind(id).fetch_all(&state.db).await?;
     let counts: Vec<stock::CountRow> = sqlx::query_as(&format!("{} WHERE c.agent_id = $1 ORDER BY c.created_at DESC LIMIT 20", stock::COUNT_SELECT)).bind(id).fetch_all(&state.db).await?;
     let earned: Option<i64> = sqlx::query_scalar("SELECT sum(delivery_cost)::bigint FROM public.orders WHERE agent_id = $1 AND delivery_status = 'delivered'").bind(id).fetch_one(&state.db).await?;
-    Ok(Reply::ok(json!({ "agent": agent, "holdings": holdings, "entries": entries, "counts": counts, "delivery_pay": earned.unwrap_or(0) })))
+    let money = payments::agent_money(&state.db, id).await?;
+    let payment_rows: Vec<payments::Remittance> = sqlx::query_as(&format!("{} WHERE r.agent_id = $1 AND r.status <> 'failed' ORDER BY r.created_at DESC LIMIT 20", payments::REMITTANCE_SELECT)).bind(id).fetch_all(&state.db).await?;
+    Ok(Reply::ok(json!({ "agent": agent, "holdings": holdings, "entries": entries, "counts": counts, "delivery_pay": earned.unwrap_or(0), "money": money, "payments": payment_rows })))
 }
 
 #[derive(Deserialize)]

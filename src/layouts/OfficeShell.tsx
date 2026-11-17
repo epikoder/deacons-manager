@@ -9,6 +9,7 @@ const NAV: { href: string; label: string; icon: string; area: string; group: str
 	{ href: "/orders", label: "Orders", icon: "orders", area: "orders", group: "Distribution" },
 	{ href: "/agents", label: "Agents", icon: "agents", area: "agents", group: "Distribution" },
 	{ href: "/stock", label: "Stock", icon: "stock", area: "stock", group: "Distribution" },
+	{ href: "/payments", label: "Payments", icon: "wallet", area: "payments", group: "Distribution" },
 	{ href: "/affiliates", label: "Affiliates", icon: "affiliates", area: "affiliates", group: "Affiliates" },
 	{ href: "/storefronts", label: "Storefronts", icon: "store", area: "storefronts", group: "Affiliates" },
 	{ href: "/exports", label: "Exports", icon: "download", area: "exports", group: "Records" },

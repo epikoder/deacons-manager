@@ -5,7 +5,7 @@ import { useCan } from "@/api/session";
 import { BookPills, BooksEditor, booksText, useSubjects, type Books } from "@/ui/books";
 import { Combobox } from "@/ui/combobox";
 import { confirmAction } from "@/ui/confirm";
-import { dateTime, naira } from "@/ui/format";
+import { dateTime, METHOD, naira } from "@/ui/format";
 import { changed, useDebounced, useQuery, useTitle } from "@/ui/hooks";
 import { Icon } from "@/ui/icons";
 import { Field, PageHeader, Pager, Status, TableState } from "@/ui/kit";
@@ -39,6 +39,12 @@ interface Order {
 	agent_note: string | null;
 	note: string | null;
 	earning: number | null;
+	payment_status: string;
+	paid_on: string | null;
+	amount_due: number | null;
+	paid_amount: number | null;
+	payment_method: string | null;
+	payment_reference: string | null;
 }
 interface Page {
 	rows: Order[];
@@ -152,6 +158,7 @@ export default function Orders() {
 								<td data-label="Amount">{naira(o.order_amount)}</td>
 								<td data-label="Status">
 									<Status value={o.delivery_status} />
+										{o.delivery_status === "delivered" && o.payment_status !== "paid" && <div className="mt-1"><Status value={o.payment_status} /></div>}
 								</td>
 								<td data-label="Agent">{o.agent_name ?? "—"}</td>
 								<td data-label="Placed">{dateTime(o.created_at)}</td>
@@ -162,12 +169,12 @@ export default function Orders() {
 				</table>
 			</div>
 			{list.data && <Pager page={page} perPage={list.data.per_page} total={list.data.total} onPage={setPage} />}
-			{open && <OrderDialog id={open} onClose={() => setOpen(undefined)} onChanged={list.reload} canWrite={can("orders", true)} />}
+			{open && <OrderDialog id={open} onClose={() => setOpen(undefined)} onChanged={list.reload} canWrite={can("orders", true)} canPay={can("payments", true)} />}
 		</>
 	);
 }
 
-function OrderDialog({ id, onClose, onChanged, canWrite }: { id: string; onClose: () => void; onChanged: () => void; canWrite: boolean }) {
+function OrderDialog({ id, onClose, onChanged, canWrite, canPay }: { id: string; onClose: () => void; onChanged: () => void; canWrite: boolean; canPay: boolean }) {
 	const q = useQuery(() => get<{ order: Order; ledger: { id: string; kind: string; subject: string; qty: number; voided_at: string | null }[] }>(`/api/orders/${id}`), [id]);
 	const agents = useQuery(() => get<AgentLite[]>("/api/agents").catch(() => []), []);
 	const subjects = useSubjects();
@@ -225,6 +232,17 @@ function OrderDialog({ id, onClose, onChanged, canWrite }: { id: string; onClose
 					<dt>Books</dt><dd><BookPills books={o.books} /></dd>
 					<dt>Amount</dt><dd>{naira(o.order_amount)} <span className="text-base-content/60">· office {naira(o.office_charge)} · delivery {naira(o.delivery_cost)}</span></dd>
 					{delivered && (<><dt>Affiliate earned</dt><dd>{naira(o.earning)}</dd></>)}
+						{delivered && (
+							<>
+								<dt>Agent’s money</dt>
+								<dd className="flex flex-wrap items-center gap-2">
+									<Status value={o.payment_status} />
+									{o.payment_status === "paid" ? <span>{naira(o.paid_amount)} turned in {dateTime(o.paid_on)} · {METHOD[o.payment_method ?? ""] ?? o.payment_method}</span> : <span className="text-base-content/60">{naira(o.amount_due)} to turn in (the amount less delivery pay)</span>}
+									{canPay && o.payment_status === "unpaid" && <button className="btn btn-xs" disabled={busy} onClick={async () => (await confirmAction({ title: "Mark this order paid?", message: `${naira(o.amount_due)} from ${o.agent_name}. It is recorded as a payment you made by hand.`, confirmText: "Mark paid" })) && act(() => post("/api/payments/mark", { order_ids: [id], status: "paid" }), "Marked paid")}>Mark paid</button>}
+									{canPay && o.payment_status === "paid" && o.payment_method !== "paystack" && <button className="btn btn-xs btn-ghost" disabled={busy} onClick={async () => (await confirmAction({ title: "Mark this order unpaid?", message: "Its recorded payment is taken back.", confirmText: "Mark unpaid", destructive: true })) && act(() => post("/api/payments/mark", { order_ids: [id], status: "unpaid" }), "Marked unpaid")}>Mark unpaid</button>}
+								</dd>
+							</>
+						)}
 					<dt>Agent</dt><dd>{o.agent_name ? `${o.agent_name} (${o.agent_state})` : "Not assigned"}</dd>
 					{o.failed_reason && (<><dt>Failed because</dt><dd className="text-error">{o.failed_reason}</dd></>)}
 					{o.agent_note && (<><dt>Agent’s note</dt><dd>{o.agent_note}</dd></>)}

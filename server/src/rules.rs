@@ -99,6 +99,15 @@ pub fn earning(amount: i64, book_cost: i64, office_charge: i64, delivery_cost: i
     (amount - book_cost - office_charge - delivery_cost).max(0)
 }
 
+/// What an agent turns in for a delivered order: what the customer paid, less the delivery pay the agent keeps out of
+/// the cash. Never below zero. (An order whose delivery pay hasn't been set yet counts it as nothing.)
+pub fn amount_due(order_amount: i64, delivery_cost: i64) -> i64 {
+    (order_amount - delivery_cost.max(0)).max(0)
+}
+
+/// The smallest payment taken online: Paystack won't charge less, and a handful of naira isn't worth a charge.
+pub const MIN_ONLINE_PAYMENT: i64 = 100;
+
 /// Unit costs of books for the order's `books` (subject -> count).
 pub fn book_total(books: &serde_json::Value, unit_cost: i64) -> i64 {
     books.as_object().map(|m| m.values().filter_map(|v| v.as_i64()).sum::<i64>() * unit_cost).unwrap_or(0)
@@ -125,6 +134,14 @@ mod tests {
         assert_eq!(earning(15000, 4800, office, 2000), 6700);
         assert_eq!(earning(17500, 4800, office, 2000), 9200, "a markup is all the affiliate's");
         assert_eq!(earning(5000, 4800, office, 9000), 0);
+    }
+
+    #[test]
+    fn amounts_due() {
+        assert_eq!(amount_due(15000, 2000), 13000);
+        assert_eq!(amount_due(15000, 0), 15000, "no delivery pay set: nothing is kept");
+        assert_eq!(amount_due(1500, 2000), 0, "never negative");
+        assert_eq!(amount_due(15000, -50), 15000, "a negative pay is not extra money");
     }
 
     #[test]

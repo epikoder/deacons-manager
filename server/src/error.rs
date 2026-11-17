@@ -78,6 +78,9 @@ pub enum ApiError {
     Conflict(String),
     #[error("{0}")]
     TooMany(String),
+    /// Something we depend on (the payment gateway) can't be reached or isn't set up.
+    #[error("{0}")]
+    Unavailable(String),
     #[error("internal: {0}")]
     Internal(String),
 }
@@ -98,6 +101,9 @@ impl ApiError {
     pub fn unauthorized(m: impl Into<String>) -> Self {
         Self::Unauthorized(m.into())
     }
+    pub fn unavailable(m: impl Into<String>) -> Self {
+        Self::Unavailable(m.into())
+    }
     pub fn internal(e: impl std::fmt::Debug) -> Self {
         tracing::error!(error = ?e, "handler failed");
         Self::Internal("something went wrong".into())
@@ -111,6 +117,7 @@ impl ApiError {
             Self::NotFound(m) => (StatusCode::NOT_FOUND, "NotFound", m.clone()),
             Self::Conflict(m) => (StatusCode::CONFLICT, "Conflict", m.clone()),
             Self::TooMany(m) => (StatusCode::TOO_MANY_REQUESTS, "TooManyRequests", m.clone()),
+            Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "ServiceUnavailable", m.clone()),
             Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, "InternalServerError", m.clone()),
         }
     }

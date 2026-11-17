@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { STATUS, num } from "./format";
+import { STATUS, naira, num } from "./format";
 
 export function PageHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
 	return (
@@ -172,6 +172,44 @@ export function MonthChart({ months }: { months: { month: string; orders: number
 						</div>
 					</div>
 					<span className="text-[10px] text-base-content/60">{m.month.slice(5)}</span>
+				</div>
+			))}
+		</div>
+	);
+}
+
+/** Money by month: what was due (delivered, less delivery pay) beside what was turned in. Two bars per month, told apart by fill and a legend. */
+export function MoneyChart({ months }: { months: { month: string; due: number; paid: number }[] }) {
+	const max = Math.max(1, ...months.map((m) => Math.max(m.due, m.paid)));
+	return (
+		<div>
+			<div className="flex h-44 items-end gap-2">
+				{months.map((m, i) => (
+					<div key={m.month} className="flex min-w-0 flex-1 flex-col items-center gap-1" title={`${m.month}: due ${naira(m.due)}, turned in ${naira(m.paid)}`}>
+						<div className="flex h-36 w-full items-end justify-center gap-0.5 rounded-t-lg bg-base-200 px-0.5">
+							<div className="grow-y w-1/2 rounded-t-sm" style={{ height: `${(m.due / max) * 100}%`, background: "var(--cat-1)", ["--i" as string]: i }} />
+							<div className="grow-y w-1/2 rounded-t-sm" style={{ height: `${(m.paid / max) * 100}%`, background: "var(--cat-3)", ["--i" as string]: i }} />
+						</div>
+						<span className="text-[10px] text-base-content/60">{m.month.slice(5)}</span>
+					</div>
+				))}
+			</div>
+			<div className="mt-3 flex flex-wrap gap-4 text-xs text-base-content/70">
+				<span className="flex items-center gap-1.5"><span className="sh sh-sq" style={{ ["--c" as string]: "var(--cat-1)" }} />Due from delivered orders</span>
+				<span className="flex items-center gap-1.5"><span className="sh sh-di" style={{ ["--c" as string]: "var(--cat-3)" }} />Turned in</span>
+			</div>
+		</div>
+	);
+}
+
+/** A bar per day, for a short run of days. */
+export function DayChart({ days, tone = 3 }: { days: { day: string; value: number }[]; tone?: number }) {
+	const max = Math.max(1, ...days.map((d) => d.value));
+	return (
+		<div className="flex h-32 items-end gap-1">
+			{days.map((d, i) => (
+				<div key={d.day} className="flex h-full min-w-0 flex-1 items-end rounded-t-sm bg-base-200" title={`${d.day}: ${naira(d.value)}`}>
+					<div className="grow-y w-full rounded-t-sm" style={{ height: `${(d.value / max) * 100}%`, background: `var(--cat-${tone})`, ["--i" as string]: i % 10 }} />
 				</div>
 			))}
 		</div>

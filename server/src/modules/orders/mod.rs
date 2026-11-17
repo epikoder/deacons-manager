@@ -68,12 +68,25 @@ pub struct OrderRow {
     pub agent_note: Option<String>,
     pub note: Option<String>,
     pub earning: Option<i64>,
+    /// "unpaid", "processing" or "paid": whether the agent has turned in this order's money (meaningful once delivered).
+    pub payment_status: String,
+    pub paid_on: Option<chrono::DateTime<chrono::Utc>>,
+    /// What the agent turns in for it: the amount less their delivery pay. Only for delivered orders.
+    pub amount_due: Option<i64>,
+    /// What was actually turned in, once it has been.
+    pub paid_amount: Option<i32>,
+    pub payment_method: Option<String>,
+    pub payment_reference: Option<String>,
 }
 
 pub const ORDER_SELECT: &str = "SELECT o._id AS id, o.id AS number, o.source, o.email, o.fullname, o.phone, o.item, o.order_amount, o.address, o.state, o.delivery_status, o.delivery_cost, o.office_charge,
     o.books::jsonb AS books, o.assigned_on, o.confirmed_on, o.delivered_on, o.archived_on, o.created_at, o.agent_id, a.fullname AS agent_name, a.state AS agent_state, o.failed_reason, o.agent_note, o.note,
-    CASE WHEN o.delivery_status = 'delivered' THEN public.affiliate_order_earning(o.order_amount, o.books, o.office_charge, o.delivery_cost)::bigint END AS earning
-    FROM public.orders o LEFT JOIN public.agents a ON a.id = o.agent_id";
+    CASE WHEN o.delivery_status = 'delivered' THEN public.affiliate_order_earning(o.order_amount, o.books, o.office_charge, o.delivery_cost)::bigint END AS earning,
+    o.payment_status, o.paid_on, CASE WHEN o.delivery_status = 'delivered' THEN greatest(o.order_amount - greatest(coalesce(o.delivery_cost, 0), 0), 0)::bigint END AS amount_due,
+    pro.amount AS paid_amount, pr.method AS payment_method, pr.reference AS payment_reference
+    FROM public.orders o LEFT JOIN public.agents a ON a.id = o.agent_id
+    LEFT JOIN payments.remittance pr ON pr.id = o.payment_id AND o.payment_status = 'paid'
+    LEFT JOIN payments.remittance_order pro ON pro.remittance_id = pr.id AND pro.order_id = o._id";
 
 #[derive(Default)]
 pub struct OrderFilter {
@@ -87,6 +100,11 @@ pub struct OrderFilter {
     agent: Option<Uuid>,
     from: Option<chrono::NaiveDate>,
     to: Option<chrono::NaiveDate>,
+    /// unpaid, processing or paid (delivered orders only).
+    payment: String,
+    /// Delivered on or after / on or before this Lagos day.
+    delivered_from: Option<chrono::NaiveDate>,
+    delivered_to: Option<chrono::NaiveDate>,
 }
 
 pub const ORDER_WHERE: &str = " WHERE ($1 = '' OR o.fullname ILIKE '%' || $1 || '%' OR o.email ILIKE '%' || $1 || '%' OR o.id = $1 OR o.address ILIKE '%' || $1 || '%' OR (length(regexp_replace($1, '\\D', '', 'g')) >= 3 AND o.phone_digits LIKE '%' || right(regexp_replace($1, '\\D', '', 'g'), 10) || '%'))
@@ -98,7 +116,10 @@ pub const ORDER_WHERE: &str = " WHERE ($1 = '' OR o.fullname ILIKE '%' || $1 || 
     AND ((o.archived_on IS NOT NULL) = $7)
     AND ($8::uuid IS NULL OR o.agent_id = $8)
     AND ($9::date IS NULL OR (o.created_at AT TIME ZONE 'Africa/Lagos')::date >= $9)
-    AND ($10::date IS NULL OR (o.created_at AT TIME ZONE 'Africa/Lagos')::date <= $10)";
+    AND ($10::date IS NULL OR (o.created_at AT TIME ZONE 'Africa/Lagos')::date <= $10)
+    AND ($11 = '' OR (o.delivery_status = 'delivered' AND o.payment_status = $11))
+    AND ($12::date IS NULL OR (coalesce(o.delivered_on, o.created_at) AT TIME ZONE 'Africa/Lagos')::date >= $12)
+    AND ($13::date IS NULL OR (coalesce(o.delivered_on, o.created_at) AT TIME ZONE 'Africa/Lagos')::date <= $13)";
 
 impl OrderFilter {
     pub fn from_request(req: &Request) -> Self {
@@ -114,11 +135,14 @@ impl OrderFilter {
             agent: req.query::<String>("agent_id").and_then(|v| Uuid::parse_str(&v).ok()),
             from: req.query::<String>("from").and_then(|v| v.parse().ok()),
             to: req.query::<String>("to").and_then(|v| v.parse().ok()),
+            payment: Some(s("payment")).filter(|p| matches!(p.as_str(), "unpaid" | "processing" | "paid")).unwrap_or_default(),
+            delivered_from: req.query::<String>("delivered_from").and_then(|v| v.parse().ok()),
+            delivered_to: req.query::<String>("delivered_to").and_then(|v| v.parse().ok()),
         }
     }
 
     pub fn bind<'q, O>(&'q self, q: QueryAs<'q, Postgres, O, PgArguments>) -> QueryAs<'q, Postgres, O, PgArguments> {
-        q.bind(&self.q).bind(&self.sources).bind(&self.state).bind(&self.status).bind(self.confirmed).bind(self.assigned).bind(self.archived).bind(self.agent).bind(self.from).bind(self.to)
+        q.bind(&self.q).bind(&self.sources).bind(&self.state).bind(&self.status).bind(self.confirmed).bind(self.assigned).bind(self.archived).bind(self.agent).bind(self.from).bind(self.to).bind(&self.payment).bind(self.delivered_from).bind(self.delivered_to)
     }
 }
 
@@ -186,10 +210,13 @@ async fn patch(req: &mut Request, depot: &mut Depot) -> Res {
     let p: Patch = req.parse_json().await?;
     let who = auth::principal(depot)?.actor();
     let mut tx = state.db.begin().await?;
-    let cur: Option<(Option<String>,)> = sqlx::query_as("SELECT delivery_status FROM public.orders WHERE _id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
-    let Some((status,)) = cur else {
+    let cur: Option<(Option<String>, String)> = sqlx::query_as("SELECT delivery_status, payment_status FROM public.orders WHERE _id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let Some((status, payment)) = cur else {
         return Err(ApiError::not_found("that order doesn't exist"));
     };
+    if payment == "processing" && p.delivery_cost.is_some() {
+        return Err(ApiError::conflict("the agent is paying for this order right now, so its delivery pay can't change until that payment finishes"));
+    }
     let delivered = status.as_deref() == Some("delivered");
     if delivered && (p.address.is_some() || p.state.is_some() || p.item.is_some() || p.order_amount.is_some() || p.books.is_some() || p.office_charge.is_some()) {
         return Err(ApiError::bad("a delivered order can only change its delivery cost and note; reopen it first"));
@@ -351,12 +378,15 @@ pub async fn mark_delivered(conn: &mut PgConnection, id: Uuid, delivery_cost: Op
 
 /// Puts a delivered or failed order back to pending, voiding the books that left stock.
 pub async fn reopen_order(conn: &mut PgConnection, id: Uuid, actor: &Actor) -> Result<(), ApiError> {
-    let row: Option<(Option<Uuid>, Option<String>)> = sqlx::query_as("SELECT agent_id, delivery_status FROM public.orders WHERE _id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *conn).await?;
-    let Some((agent, status)) = row else {
+    let row: Option<(Option<Uuid>, Option<String>, String)> = sqlx::query_as("SELECT agent_id, delivery_status, payment_status FROM public.orders WHERE _id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *conn).await?;
+    let Some((agent, status, payment)) = row else {
         return Err(ApiError::not_found("that order doesn't exist"));
     };
     if status.as_deref().unwrap_or("pending") == "pending" {
         return Err(ApiError::conflict("this order is already open"));
+    }
+    if payment != "unpaid" {
+        return Err(ApiError::conflict(if payment == "paid" { "this order's money has been turned in. Mark it unpaid first, then reopen it" } else { "the agent is paying for this order right now. Wait for that payment, or cancel it, then reopen" }));
     }
     sqlx::query("UPDATE stock.entry SET voided_at = now(), voided_by = $2, void_reason = 'Order reopened' WHERE order_id = $1 AND kind = 'delivered' AND voided_at IS NULL").bind(id).bind(&actor.name).execute(&mut *conn).await?;
     if let Some(a) = agent {

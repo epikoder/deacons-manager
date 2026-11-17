@@ -116,7 +116,7 @@ sql = []
 w = sql.append
 w("BEGIN;")
 w("TRUNCATE stock.entry, stock.count, stock.agent_account, affiliates.order_meta, affiliates.site_day, server.health, server.health_log, server.audit, server.session RESTART IDENTITY;")
-w("DELETE FROM public.orders; DELETE FROM public.agents; DELETE FROM public.affiliates;")
+w("DELETE FROM payments.remittance; DELETE FROM public.orders; DELETE FROM public.agents; DELETE FROM public.affiliates;")
 w("DELETE FROM auth.users WHERE email LIKE '%@demo.test';")
 
 # ── office people ───────────────────────────────────────────────────────────
@@ -172,6 +172,7 @@ for state in agent_ids:
 
 # ── orders ──────────────────────────────────────────────────────────────────
 ORDERS = []  # (sql)
+DELIVERED = []  # (order id, agent state, delivered at, amount, delivery pay)
 SOURCES = {}  # source -> weight
 for a in AFFILIATES:
     for s in a[3]:
@@ -246,10 +247,34 @@ for i in range(170):
         mk = amount - base
         meta.append(f"INSERT INTO affiliates.order_meta (order_id, product_id, base_price, markup, source_host) SELECT {q(oid)}, id, {base}, {mk}, {q((store_slugs[source][5] or [''])[0])} FROM affiliates.product WHERE code = {q(exam)};")
     if status == "delivered":
+        DELIVERED.append((oid, agent_state, delivered, amount, cost))
         for s in subjects:
             entry(agent_state, "delivered", s, -1, delivered, order_id=oid, actor=("agent", next(a[0] for a in AGENTS if a[2] == agent_state)))
 w("\n".join(ORDERS))
 w("\n".join(meta))
+
+# ── money turned in: orders delivered more than ten days ago were paid for, a week at a time per agent ───
+# (some online, some recorded by the office, the oldest marked paid when the feature started); the recent ones are still owed.
+by_week = {}
+for oid, st, when, amount, cost in DELIVERED:
+    if when < NOW - timedelta(days=10):
+        by_week.setdefault((st, when.isocalendar()[:2]), []).append((oid, when, amount, cost))
+for (st, week), items in sorted(by_week.items()):
+    rid = uid()
+    last = max(i[1] for i in items)
+    paid_at = last + timedelta(days=1, hours=rng.randint(1, 8))
+    oldest = last < NOW - timedelta(days=55)
+    method = "backfill" if oldest else ("manual" if rng.random() < 0.3 else "paystack")
+    nets = [max(a - max(c or 0, 0), 0) for _, _, a, c in items]
+    agent_name = next(a[0] for a in AGENTS if a[2] == st)
+    email = next((a[3] for a in AGENTS if a[2] == st), "") or ""
+    w(f"INSERT INTO payments.remittance (id, reference, agent_id, method, status, amount, order_count, email, channel, fee, gateway_response, note, actor_kind, actor_id, actor_name, created_at, paid_at) VALUES ({q(rid)}, {q('DEMO-' + rid[:10])}, {q(agent_ids[st])}, {q(method)}, 'success', {sum(nets)}, {len(items)}, {q(email)}, "
+      f"{q('card') if method == 'paystack' else 'NULL'}, {sum(nets) * 2 if method == 'paystack' else 'NULL'}, {q('Successful') if method == 'paystack' else 'NULL'}, {q('Marked paid from the command line' if method == 'backfill' else ('Cash handed over at the office' if method == 'manual' else ''))}, "
+      f"{q('agent' if method == 'paystack' else 'office')}, {q(agent_name.lower().replace(' ', '-') if method == 'paystack' else 'dara-ojo')}, {q(agent_name if method == 'paystack' else 'Dara Ojo')}, {q(ts(paid_at))}, {q(ts(paid_at))});")
+    for (oid, when, amount, cost), net in zip(items, nets):
+        w(f"INSERT INTO payments.remittance_order (remittance_id, order_id, order_amount, delivery_cost, amount) VALUES ({q(rid)}, {q(oid)}, {amount}, {max(cost or 0, 0)}, {net});")
+    ids = ", ".join(q(i[0]) for i in items)
+    w(f"UPDATE public.orders SET payment_status = 'paid', payment_id = {q(rid)}, paid_on = {'delivered_on' if method == 'backfill' else q(ts(paid_at))} WHERE _id IN ({ids});")
 
 # ── direct sales, a return, stock checks ────────────────────────────────────
 for state, party, subs, amount in [("Anambra", "Onitsha bookshop", ["English UTME", "Mathematics UTME"], 6000), ("Lagos", "Surulere school", ["English SSCE", "Mathematics SSCE", "Physics SSCE"], 9500), ("Kano", "Sabon Gari reseller", ["English UTME"], 3000), ("Enugu", "St Mary's School", ["Biology SSCE", "Chemistry SSCE"], 5200)]:

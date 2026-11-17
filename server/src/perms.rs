@@ -16,6 +16,7 @@ pub const AREAS: &[Area] = &[
     Area { key: "orders", label: "Orders", description: "Confirming orders, handing them to agents, delivery and archiving." },
     Area { key: "agents", label: "Agents", description: "Agents, their logins and their reports." },
     Area { key: "stock", label: "Stock", description: "Issuing books to agents, the ledger, counts and variances." },
+    Area { key: "payments", label: "Payments", description: "Money agents turn in: who owes what, payments received, and marking orders paid." },
     Area { key: "affiliates", label: "Affiliates", description: "Affiliates, their earnings and their logins." },
     Area { key: "storefronts", label: "Storefronts", description: "Affiliate pages: prices, themes, domains and publishing." },
     Area { key: "exports", label: "Exports", description: "Downloading records as CSV." },
@@ -82,6 +83,7 @@ pub fn area_of(method: &str, path: &str) -> Option<(&'static str, bool)> {
         "orders" | "subjects" => "orders",
         "agents" => "agents",
         "stock" => "stock",
+        "payments" => "payments",
         "affiliates" => "affiliates",
         "storefront" => "storefronts",
         "exports" => return Some(("exports", false)),
@@ -126,6 +128,8 @@ mod tests {
         assert_eq!(area_of("GET", "/api/orders"), Some(("orders", false)));
         assert_eq!(area_of("PATCH", "/api/orders/abc"), Some(("orders", true)));
         assert_eq!(area_of("POST", "/api/stock/entries"), Some(("stock", true)));
+        assert_eq!(area_of("POST", "/api/payments/mark"), Some(("payments", true)));
+        assert_eq!(area_of("GET", "/api/payments/summary"), Some(("payments", false)));
         assert_eq!(area_of("GET", "/api/storefront/products"), Some(("storefronts", false)));
         assert_eq!(area_of("GET", "/api/exports/orders.csv"), Some(("exports", false)));
         assert_eq!(area_of("PUT", "/api/team/users/1"), Some(("team", true)));
