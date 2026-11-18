@@ -8,7 +8,7 @@ export default function Page() {
 	return (
 		<LoginForm
 			portal="office"
-			title="Deacons back office"
+			title="Deacons Publishers"
 			lead="Staff sign in"
 			emailLabel="Work email"
 			button="Sign in"

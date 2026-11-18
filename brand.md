@@ -1,4 +1,4 @@
-# Deacons back office: brand and design system
+# Deacons Publishers: brand and design system
 
 Source of truth for how the dashboard looks, reads and behaves. The code follows this file; a screen that disagrees with it is a bug in the screen.
 
@@ -25,7 +25,7 @@ Principles:
 | Agent     | People who distribute the books         | `/agent-login`    | `/agent`     | Top bar; tabs along the bottom on phones |
 | Affiliate | Resellers: orders, earnings, their store | `/affiliate-login` | `/affiliate` | Top bar; tabs along the bottom on phones |
 
-Each sign-in page is one centred card with the logo, its own title and one line of copy, email and password, and a single solid button. They are separate pages with separate wording ("Deacons back office", "Agent portal", "Affiliate dashboard"). Someone signed in to one portal who opens another's page is sent to their own home; signing out returns to that portal's own sign-in. Built with `VITE_DEMO=1`, each page also lists the seeded demo accounts (see the README).
+Each sign-in page is one centred card with the logo, its own title and one line of copy, email and password, and a single solid button. They are separate pages with separate wording ("Deacons Publishers", "Agent portal", "Affiliate dashboard"). Someone signed in to one portal who opens another's page is sent to their own home; signing out returns to that portal's own sign-in. Built with `VITE_DEMO=1`, each page also lists the seeded demo accounts (see the README).
 
 ## Colour
 
