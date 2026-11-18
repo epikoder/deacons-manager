@@ -11,6 +11,32 @@
 			"certs",
 			"scripts"
 		],
-		"headers": []
+		"headers": [],
+		"rewrites": [
+			{
+				"source": "/agents/*/index.pageContext.json",
+				"destination": "/agents/_/index.pageContext.json"
+			},
+			{
+				"source": "/agents/**",
+				"destination": "/agents/_/index.html"
+			},
+			{
+				"source": "/affiliates/*/index.pageContext.json",
+				"destination": "/affiliates/_/index.pageContext.json"
+			},
+			{
+				"source": "/affiliates/**",
+				"destination": "/affiliates/_/index.html"
+			},
+			{
+				"source": "/storefronts/*/index.pageContext.json",
+				"destination": "/storefronts/_/index.pageContext.json"
+			},
+			{
+				"source": "/storefronts/**",
+				"destination": "/storefronts/_/index.html"
+			}
+		]
 	}
 }

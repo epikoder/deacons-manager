@@ -9,15 +9,24 @@ export interface Query<T> {
 	setData: (v: T) => void;
 }
 
-/** Loads on mount and whenever `deps` change; keeps the last answer on screen while refreshing. */
+/** Loads on mount and whenever `deps` change. A reload keeps the last answer on screen while refreshing; a change of `deps` clears it. */
 export function useQuery<T>(load: () => Promise<T>, deps: unknown[]): Query<T> {
 	const [data, setData] = useState<T>();
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string>();
 	const seq = useRef(0);
 	const [tick, setTick] = useState(0);
+	const asked = useRef<string>();
 	useEffect(() => {
 		const mine = ++seq.current;
+		// A new question (another filter, tab or page) drops the old answer, so a table shows its loading rows rather than
+		// the previous results that look current; a plain reload (after a change) keeps what is on screen.
+		const key = JSON.stringify(deps);
+		if (asked.current !== undefined && asked.current !== key) {
+			setData(undefined);
+			setError(undefined);
+		}
+		asked.current = key;
 		setLoading(true);
 		load()
 			.then((d) => {

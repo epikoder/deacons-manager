@@ -150,3 +150,6 @@ bun.lockb
 
 # Firebase Hosting deploy cache
 .firebase/
+
+# database backups hold real data
+*.dump
