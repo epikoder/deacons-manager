@@ -6,7 +6,8 @@ import type { Config } from "vike/types";
 export default {
 	extends: vikeReact,
 	ssr: false,
-	prerender: { partial: true },
+	prerender: { enable: true },
 	title: "Deacons Publishers",
-	description: "Deacons Publishers back office: orders, agents, stock, affiliates.",
+	description:
+		"Deacons Publishers back office: orders, agents, stock, affiliates.",
 } satisfies Config;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePageContext } from "vike-react/usePageContext";
 
 export interface Query<T> {
 	data: T | undefined;
@@ -68,4 +69,10 @@ export function useAction() {
 /** True when `now` differs from `then` (compared by value). Save buttons use it so they only light up after an edit. */
 export function changed(now: unknown, then: unknown): boolean {
 	return JSON.stringify(now) !== JSON.stringify(then);
+}
+
+/** The `@id` of a detail page, read from the address. Each detail page is prerendered once, as `/<section>/_`, and the
+ * host serves that one page for every id, so `routeParams` would say `_`; in the browser `urlPathname` is the real address. */
+export function useRouteId(): string {
+	return usePageContext().urlPathname.split("/").filter(Boolean).at(-1) ?? "";
 }

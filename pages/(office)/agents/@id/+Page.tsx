@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { usePageContext } from "vike-react/usePageContext";
 import { del, get, post, put, qs } from "@/api/client";
 import { navigate } from "vike/client/router";
 import { useCan } from "@/api/session";
@@ -7,7 +6,7 @@ import { AgentDialog } from "@/ui/agentDialog";
 import { booksText, type Books } from "@/ui/books";
 import { confirmAction } from "@/ui/confirm";
 import { ago, date, dateTime, METHOD, naira, num } from "@/ui/format";
-import { useQuery, useTitle } from "@/ui/hooks";
+import { useQuery, useTitle, useRouteId } from "@/ui/hooks";
 import { Card, Field, PageHeader, Status, TableState, Tile } from "@/ui/kit";
 import { Modal } from "@/ui/modal";
 import { Credentials } from "@/ui/credentials";
@@ -36,7 +35,7 @@ interface OrderLite {
 }
 
 export default function AgentPage() {
-	const id = usePageContext().routeParams.id!;
+	const id = useRouteId();
 	const can = useCan();
 	const q = useQuery(() => get<Detail>(`/api/agents/${id}`), [id]);
 	const orders = useQuery(() => get<{ rows: OrderLite[] }>(`/api/orders${qs({ agent_id: id, per_page: 50 })}`).catch(() => ({ rows: [] as OrderLite[] })), [id]);

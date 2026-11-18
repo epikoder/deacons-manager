@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { usePageContext } from "vike-react/usePageContext";
 import { del, get, post } from "@/api/client";
 import { navigate } from "vike/client/router";
 import { useCan } from "@/api/session";
@@ -7,7 +6,7 @@ import { AffiliateDialog } from "@/ui/affiliateDialog";
 import { confirmAction } from "@/ui/confirm";
 import { Credentials } from "@/ui/credentials";
 import { ago, naira, num } from "@/ui/format";
-import { useQuery, useTitle } from "@/ui/hooks";
+import { useQuery, useTitle, useRouteId } from "@/ui/hooks";
 import { Bars, Card, Field, MonthChart, PageHeader, Status, Tile } from "@/ui/kit";
 import { Modal } from "@/ui/modal";
 import { fail, toast } from "@/ui/toast";
@@ -24,7 +23,7 @@ interface Detail {
 }
 
 export default function AffiliatePage() {
-	const id = usePageContext().routeParams.id!;
+	const id = useRouteId();
 	const can = useCan();
 	const q = useQuery(() => get<Detail>(`/api/affiliates/${id}`), [id]);
 	const [editing, setEditing] = useState(false);

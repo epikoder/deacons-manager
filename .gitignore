@@ -147,3 +147,6 @@ bun.lockb
 
 # Rust server
 /server/target/
+
+# Firebase Hosting deploy cache
+.firebase/

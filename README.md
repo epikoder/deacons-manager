@@ -112,7 +112,20 @@ An agent who delivers an order owes the office what the customer paid, less the 
 2. Run `deacons-server migrate` **before** starting the new server (it adds tables and a password-hashing guard so passwords the server hashes aren't hashed twice, and the payments tables: every existing delivered order starts out **unpaid**, so run `deacons-server mark-paid` for the ones that were settled before this existed).
 3. Set the server's environment (see `server/.env.example`): `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS` (the dashboard's address), `PUBLIC_API_URL` (where the server is reached from outside; storefronts send orders there), `SYNC_ENABLED=true`, the `S3_*` variables for publishing storefronts, and `PAYSTACK_SECRET_KEY` / `PAYSTACK_PUBLIC_KEY` for online payments (then set the webhook URL in Paystack, see above). Create an owner with the CLI.
 4. Set **Settings → Public API address** (or `PUBLIC_API_URL`) before the first publish, then **Storefronts → Publish all**.
-5. Build the dashboard with `VITE_API_URL=https://your-server bun run build` and serve `dist/client`. Detail pages (`/agents/<id>`) are client routes, so the host must fall back to `index.html` for unknown paths.
+5. Build the dashboard with `VITE_API_URL=https://your-server bun run build` and serve `dist/client` as a static site (it needs no server of its own). The detail pages (`/agents/<id>`, `/affiliates/<id>`, `/storefronts/<id>`) can't be prerendered for every id, so each is prerendered **once** as a placeholder (`/agents/_/`, …; `+onBeforePrerenderStart.ts`) and the host must serve that placeholder for every id; the page reads its real id from the address (`useRouteId`). A plain "fall back to `index.html`" is **not** enough: it would show the Overview page at a detail address. The rules, in the host's own syntax:
+
+   ```
+   # nginx
+   location ~ ^/(agents|affiliates|storefronts)/[^/]+/index\.pageContext\.json$ { try_files /$1/_/index.pageContext.json =404; }
+   location ~ ^/(agents|affiliates|storefronts)/[^/]+/?$ { try_files /$1/_/index.html =404; }
+
+   # Caddy
+   @detail path_regexp detail ^/(agents|affiliates|storefronts)/[^/]+/?$
+   rewrite @detail /{re.detail.1}/_/index.html
+
+   # Firebase Hosting (rewrites): { "source": "/agents/*/index.pageContext.json", "destination": "/agents/_/index.pageContext.json" },
+   #                              { "source": "/agents/**", "destination": "/agents/_/index.html" }   (the same pair for affiliates and storefronts)
+   ```
 6. Put the server behind TLS (the proxy should pass `X-Forwarded-For`; sign-in and public-order rate limits use it).
 
 Order pulling moves from the browser to the server, so turn off any other copy of the old dashboard that still polls, or orders are fetched twice (they are de-duplicated by source and order number, so the only cost is load).

@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { usePageContext } from "vike-react/usePageContext";
 import { del, get, post, put } from "@/api/client";
 import { useCan } from "@/api/session";
 import { confirmAction } from "@/ui/confirm";
 import { naira } from "@/ui/format";
-import { changed, useQuery, useTitle } from "@/ui/hooks";
+import { changed, useQuery, useTitle, useRouteId } from "@/ui/hooks";
 import { Card, Field, PageHeader } from "@/ui/kit";
 import { DailyChart, DomainLine, HealthBadge, conversion, type SitePerf } from "@/ui/siteHealth";
 import { DnsBadge, DnsInstructions, MODES, ModeBadge, type DomainInfo, type Edge } from "@/ui/domains";
@@ -21,7 +20,7 @@ interface Site {
 }
 
 export default function StorePage() {
-	const id = usePageContext().routeParams.id!;
+	const id = useRouteId();
 	const write = useCan()("storefronts", true);
 	const q = useQuery(() => get<Site>(`/api/storefront/sites/${id}`), [id]);
 	const themes = useQuery(() => get<Theme[]>("/api/storefront/themes"), []);
