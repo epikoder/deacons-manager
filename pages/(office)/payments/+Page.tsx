@@ -25,7 +25,7 @@ interface Summary {
 	recent: Payment[];
 	online: boolean;
 }
-interface OrderRow { id: string; number: string; source: string; fullname: string | null; state: string; agent_id: string | null; agent_name: string | null; delivered_on: string | null; payment_status: string; paid_on: string | null; amount_due: number | null; paid_amount: number | null; payment_method: string | null }
+interface OrderRow { delivery_cost: number | null; id: string; number: string; source: string; fullname: string | null; state: string; agent_id: string | null; agent_name: string | null; delivered_on: string | null; payment_status: string; paid_on: string | null; amount_due: number | null; paid_amount: number | null; payment_method: string | null }
 interface Skipped { id: string; number: string; reason: string }
 interface Marked { marked: number; amount: number; agents: number; skipped: Skipped[] }
 
@@ -305,7 +305,7 @@ function Orders({ write, agents, initialAgent, onChanged }: { write: boolean; ag
 								<td data-label="Customer">{o.fullname}<div className="text-base-content/60">{o.state}</div></td>
 								<td data-label="Agent">{o.agent_name ?? "—"}</td>
 								<td data-label="Delivered">{date(o.delivered_on)}</td>
-								<td data-label="To turn in" className="tabular-nums">{naira(o.paid_amount ?? o.amount_due)}</td>
+								<td data-label="To turn in" className="tabular-nums">{naira(o.paid_amount ?? o.amount_due)}{o.payment_status === "unpaid" && o.delivery_cost == null && <div className="text-xs text-warning">pay not set</div>}</td>
 								<td data-label="Payment"><Status value={o.payment_status} />{o.payment_method && <div className="text-xs text-base-content/60">{METHOD[o.payment_method] ?? o.payment_method}</div>}</td>
 								<td data-label="Paid">{o.paid_on ? date(o.paid_on) : "—"}</td>
 							</tr>

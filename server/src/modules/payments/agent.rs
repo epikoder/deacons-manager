@@ -38,6 +38,8 @@ struct Due {
     state: String,
     order_amount: i32,
     delivery_cost: i32,
+    /// False until the office has set the agent's delivery pay on this order; it can't be paid for online before.
+    pay_set: bool,
     amount: i64,
     delivered_on: Option<chrono::DateTime<chrono::Utc>>,
     payment_status: String,
@@ -51,7 +53,7 @@ async fn due(depot: &mut Depot) -> Res {
     let me = auth::agent(depot)?.clone();
     reconcile_soon(&state, Some(me.agent_id));
     let rows: Vec<Due> = sqlx::query_as(&format!(
-        "SELECT o._id AS id, o.id AS number, o.fullname, o.state, o.order_amount, greatest(coalesce(o.delivery_cost, 0), 0) AS delivery_cost, {NET}::bigint AS amount, o.delivered_on, o.payment_status, o.payment_id
+        "SELECT o._id AS id, o.id AS number, o.fullname, o.state, o.order_amount, greatest(coalesce(o.delivery_cost, 0), 0) AS delivery_cost, (o.delivery_cost IS NOT NULL) AS pay_set, {NET}::bigint AS amount, o.delivered_on, o.payment_status, o.payment_id
          FROM public.orders o WHERE o.agent_id = $1 AND o.delivery_status = 'delivered' AND o.archived_on IS NULL AND o.payment_status <> 'paid' ORDER BY o.delivered_on NULLS LAST, o.id LIMIT 1000"
     ))
     .bind(me.agent_id)

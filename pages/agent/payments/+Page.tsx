@@ -8,7 +8,7 @@ import { Modal } from "@/ui/modal";
 import { openCheckout } from "@/ui/paystack";
 import { fail, toast } from "@/ui/toast";
 
-interface DueOrder { id: string; number: string; fullname: string | null; state: string; order_amount: number; delivery_cost: number; amount: number; delivered_on: string | null; payment_status: "unpaid" | "processing"; payment_id: string | null }
+interface DueOrder { id: string; number: string; fullname: string | null; state: string; order_amount: number; delivery_cost: number; pay_set: boolean; amount: number; delivered_on: string | null; payment_status: "unpaid" | "processing"; payment_id: string | null }
 interface Money { owed: number; owed_orders: number; processing: number; processing_orders: number; paid: number; paid_orders: number; last_paid_on: string | null; oldest_unpaid: string | null }
 interface Payment { id: string; reference: string; method: string; status: string; amount: number; order_count: number; created_at: string; paid_at: string | null; note: string }
 interface Due { orders: DueOrder[]; money: Money; open: Payment | null; online: boolean }
@@ -33,7 +33,8 @@ export default function Payments() {
 		const n = find.trim().toLowerCase();
 		return (d?.orders ?? []).filter((o) => !n || `${o.number} ${o.fullname ?? ""} ${o.state}`.toLowerCase().includes(n));
 	}, [d, find]);
-	const payable = rows.filter((o) => o.payment_status === "unpaid");
+	const payable = rows.filter((o) => o.payment_status === "unpaid" && o.pay_set);
+	const waiting = (d?.orders ?? []).filter((o) => o.payment_status === "unpaid" && !o.pay_set).length;
 	const total = (d?.orders ?? []).filter((o) => picked.has(o.id)).reduce((n, o) => n + o.amount, 0);
 	const allOn = payable.length > 0 && payable.every((o) => picked.has(o.id));
 
@@ -143,6 +144,7 @@ export default function Payments() {
 					</div>
 				</div>
 			)}
+			{waiting > 0 && <div role="alert" className="alert alert-soft"><span>{num(waiting)} order{waiting === 1 ? " is" : "s are"} waiting for the office to set your delivery pay. You can pay for {waiting === 1 ? "it" : "them"} once that is done.</span></div>}
 			{d && !d.online && <div role="alert" className="alert alert-warning alert-soft"><span>Paying online isn’t switched on yet. Hand your money to the office; they will record it here.</span></div>}
 
 			<Card title="Orders to turn in" subtitle="Tick the orders you’re paying for." pad={false} actions={<input className="input input-sm w-48" placeholder="Search orders…" aria-label="Search orders" value={find} onChange={(e) => setFind(e.target.value)} />}>
@@ -155,7 +157,7 @@ export default function Payments() {
 					</thead>
 					<tbody>
 						{rows.map((o) => {
-							const locked = o.payment_status !== "unpaid";
+							const locked = o.payment_status !== "unpaid" || !o.pay_set;
 							return (
 								<tr key={o.id} className={locked ? "opacity-60" : "cursor-pointer"} onClick={() => !locked && toggle(o.id)}>
 									<td data-actions><input type="checkbox" className="checkbox checkbox-sm" aria-label={`Select order ${o.number}`} checked={picked.has(o.id)} disabled={locked} onChange={() => toggle(o.id)} onClick={(e) => e.stopPropagation()} /></td>
@@ -163,9 +165,9 @@ export default function Payments() {
 									<td data-label="Customer">{o.fullname}<div className="text-base-content/60">{o.state}</div></td>
 									<td data-label="Delivered">{date(o.delivered_on)}</td>
 									<td data-label="Customer paid">{naira(o.order_amount)}</td>
-									<td data-label="Your pay">{o.delivery_cost ? `− ${naira(o.delivery_cost)}` : "—"}</td>
-									<td data-label="To turn in" className="font-semibold tabular-nums">{naira(o.amount)}</td>
-									<td data-actions>{locked && <Status value="processing" />}</td>
+									<td data-label="Your pay">{!o.pay_set ? <span className="text-base-content/60">Not set</span> : o.delivery_cost ? `− ${naira(o.delivery_cost)}` : "—"}</td>
+									<td data-label="To turn in" className="font-semibold tabular-nums">{o.pay_set ? naira(o.amount) : "—"}</td>
+									<td data-actions>{o.payment_status !== "unpaid" ? <Status value="processing" /> : !o.pay_set ? <span className="badge badge-sm badge-ghost">Waiting for the office</span> : null}</td>
 								</tr>
 							);
 						})}

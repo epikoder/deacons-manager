@@ -67,7 +67,7 @@ def delivered_order(agent, agent_token, markup, delivery_cost, n_phone):
     assert c == 200, (c, j)
     c, j = get("/api/orders?q=" + j["data"]["ref"]); o = j["data"]["rows"][0]
     assert post(f"/api/orders/{o['id']}/assign", {"agent_id": agent})[0] == 200
-    assert patch(f"/api/orders/{o['id']}", {"books": {"English SSCE": 1}, "delivery_cost": delivery_cost})[0] == 200
+    assert patch(f"/api/orders/{o['id']}", {"books": {"English SSCE": 1}, **({} if delivery_cost is None else {"delivery_cost": delivery_cost})})[0] == 200
     c, j = post(f"/agent/orders/{o['id']}/deliver", None, agent_token); assert c == 200, (c, j)
     return o["id"]
 
@@ -197,6 +197,15 @@ c, j = get(f"/api/orders/{O6}"); check("…nothing changed", j["data"]["order"][
 c, j = post("/api/payments/mark-range", {"from": today, "to": today, "agent_id": AG, "status": "paid", "paid_on": today, "note": "Caught up"}); check("range applied", c == 200 and j["data"]["result"]["marked"] == 1, (c, j))
 c, j = post("/api/payments/mark-range", {"from": today, "to": "2020-01-01", "status": "paid"}); check("an upside-down range is refused", c == 400, (c, j))
 c, j = post("/api/payments/mark-range", {"from": today, "to": today, "agent_id": AG, "status": "unpaid"}); check("range can take manual payments back, leaves online ones", c == 200 and j["data"]["result"]["marked"] == 1 and len(j["data"]["result"]["skipped"]) == 6, (c, j))
+
+# an order whose delivery pay isn't set yet can't be paid for online (what the agent keeps decides what they owe)
+OZ = delivered_order(AG2, A2, 0, None, 9)
+c, j = get("/agent/payments/due", A2); row = [o for o in j["data"]["orders"] if o["id"] == OZ][0]
+check("an order with no delivery pay is flagged to the agent", c == 200 and row["pay_set"] is False, row)
+c, j = post("/agent/payments", {"order_ids": [OZ]}, A2); check("it can't be paid for online yet", c == 400 and "delivery pay" in j["error"]["message"], (c, j))
+c, j = patch(f"/api/orders/{OZ}", {"delivery_cost": 2000}); check("the office sets the delivery pay", c == 200, (c, j))
+c, j = post("/agent/payments", {"order_ids": [OZ]}, A2); check("…and then it can", c == 200 and j["data"]["amount"] == 13000, (c, j))
+post(f"/agent/payments/{j['data']['id']}/cancel", None, A2)
 
 # ── exports, permissions ─────────────────────────────────────────────────────────────────────────────────
 for p in ["payments.csv", "payment-orders.csv", "orders.csv", "agents.csv"]:

@@ -134,6 +134,8 @@ struct Lock {
     delivery_status: Option<String>,
     archived: bool,
     payment_status: String,
+    /// Whether the office has set the agent's delivery pay (it sets what the agent keeps, so what they owe).
+    pay_set: bool,
     due: i64,
 }
 
@@ -154,7 +156,7 @@ pub async fn start_online(state: &AppState, agent: &AgentP, ids: Vec<Uuid>, acto
     }
     let mut tx = state.db.begin().await?;
     let rows: Vec<Lock> = sqlx::query_as(&format!(
-        "SELECT o.agent_id, o.delivery_status, (o.archived_on IS NOT NULL) AS archived, o.payment_status, {NET}::bigint AS due FROM public.orders o WHERE o._id = ANY($1) FOR UPDATE"
+        "SELECT o.agent_id, o.delivery_status, (o.archived_on IS NOT NULL) AS archived, o.payment_status, (o.delivery_cost IS NOT NULL) AS pay_set, {NET}::bigint AS due FROM public.orders o WHERE o._id = ANY($1) FOR UPDATE"
     ))
     .bind(&ids)
     .fetch_all(&mut *tx)
@@ -164,6 +166,10 @@ pub async fn start_online(state: &AppState, agent: &AgentP, ids: Vec<Uuid>, acto
     }
     if rows.iter().any(|r| r.delivery_status.as_deref() != Some("delivered") || r.archived) {
         return Err(ApiError::bad("only delivered orders can be paid for"));
+    }
+    // What an agent owes depends on the delivery pay they keep, so it has to be set before they can pay online.
+    if rows.iter().any(|r| !r.pay_set) {
+        return Err(ApiError::bad("the office hasn't set your delivery pay on some of these orders yet. Leave them out for now, or ask the office to set it"));
     }
     if rows.iter().any(|r| r.payment_status == "processing") {
         return Err(ApiError::conflict("some of these orders are already in a payment you started. Finish or cancel that one first"));
@@ -331,9 +337,14 @@ async fn finalize(db: &PgPool, id: Uuid, v: &gateway::Verified) -> Result<bool, 
 /// Looks again, in the background, at online payments that have been open a while (see `reconcile`), without
 /// making whoever asked for a page wait on Paystack.
 pub fn reconcile_soon(state: &AppState, agent: Option<Uuid>) {
-    if state.cfg.paystack.enabled() {
+    // One pass at a time: a page that refreshes every few seconds must not pile up calls to Paystack.
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if state.cfg.paystack.enabled() && RUNNING.compare_exchange(false, true, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire).is_ok() {
         let state = state.clone();
-        tokio::spawn(async move { reconcile(&state, agent).await });
+        tokio::spawn(async move {
+            reconcile(&state, agent).await;
+            RUNNING.store(false, std::sync::atomic::Ordering::Release);
+        });
     }
 }
 

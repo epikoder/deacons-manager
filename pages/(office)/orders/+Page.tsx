@@ -237,7 +237,7 @@ function OrderDialog({ id, onClose, onChanged, canWrite, canPay }: { id: string;
 								<dt>Agent’s money</dt>
 								<dd className="flex flex-wrap items-center gap-2">
 									<Status value={o.payment_status} />
-									{o.payment_status === "paid" ? <span>{naira(o.paid_amount)} turned in {dateTime(o.paid_on)} · {METHOD[o.payment_method ?? ""] ?? o.payment_method}</span> : <span className="text-base-content/60">{naira(o.amount_due)} to turn in (the amount less delivery pay)</span>}
+									{o.payment_status === "paid" ? <span>{naira(o.paid_amount)} turned in {dateTime(o.paid_on)} · {METHOD[o.payment_method ?? ""] ?? o.payment_method}</span> : <span className="text-base-content/60">{o.delivery_cost == null ? "Set the delivery pay first: the agent can’t pay online until you do" : `${naira(o.amount_due)} to turn in (the amount less delivery pay)`}</span>}
 									{canPay && o.payment_status === "unpaid" && <button className="btn btn-xs" disabled={busy} onClick={async () => (await confirmAction({ title: "Mark this order paid?", message: `${naira(o.amount_due)} from ${o.agent_name}. It is recorded as a payment you made by hand.`, confirmText: "Mark paid" })) && act(() => post("/api/payments/mark", { order_ids: [id], status: "paid" }), "Marked paid")}>Mark paid</button>}
 									{canPay && o.payment_status === "paid" && o.payment_method !== "paystack" && <button className="btn btn-xs btn-ghost" disabled={busy} onClick={async () => (await confirmAction({ title: "Mark this order unpaid?", message: "Its recorded payment is taken back.", confirmText: "Mark unpaid", destructive: true })) && act(() => post("/api/payments/mark", { order_ids: [id], status: "unpaid" }), "Marked unpaid")}>Mark unpaid</button>}
 								</dd>
