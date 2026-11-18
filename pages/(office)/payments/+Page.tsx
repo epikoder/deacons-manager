@@ -310,7 +310,7 @@ function Orders({ write, agents, initialAgent, onChanged }: { write: boolean; ag
 								<td data-label="Paid">{o.paid_on ? date(o.paid_on) : "—"}</td>
 							</tr>
 						))}
-						<TableState loading={q.loading} error={q.error} empty={!rows.length} cols={write ? 8 : 7} emptyText="No delivered orders match" hint="For thousands of older orders, the command line is quicker: deacons-server mark-paid --before YYYY-MM-DD" onRetry={q.reload} />
+						<TableState loading={q.loading} error={q.error} empty={!rows.length} cols={write ? 8 : 7} emptyText="No delivered orders match" hint="For thousands of older orders, the command line is quicker: prep50-books mark-paid --before YYYY-MM-DD" onRetry={q.reload} />
 					</tbody>
 				</table>
 				{write && picked.size > 0 && (

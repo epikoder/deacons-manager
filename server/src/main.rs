@@ -1,5 +1,5 @@
 use anyhow::Result;
-use deacons_server::{app, config::Config, db, modules::sync, state::AppState, storage::Storage};
+use prep50_books::{app, config::Config, db, modules::sync, state::AppState, storage::Storage};
 use salvo::{conn::TcpListener, Listener, Server};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
@@ -21,13 +21,26 @@ async fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("migrate") => {
             let done = db::migrate(&pool).await?;
-            println!("{}", if done.is_empty() { "nothing to apply".into() } else { format!("applied: {}", done.join(", ")) });
+            println!(
+                "{}",
+                if done.is_empty() {
+                    "nothing to apply".into()
+                } else {
+                    format!("applied: {}", done.join(", "))
+                }
+            );
             return Ok(());
         }
-        Some("owner") => return deacons_server::modules::team::cli::owner(&pool, &args[1..]).await,
-        Some("reset-password") => return deacons_server::modules::team::cli::reset_password(&pool, &args[1..]).await,
-        Some("mark-paid") => return deacons_server::modules::payments::cli::mark_all_paid(&pool, &args[1..]).await,
-        Some(other) => anyhow::bail!("unknown command {other:?} (try: migrate, owner, reset-password, mark-paid)"),
+        Some("owner") => return prep50_books::modules::team::cli::owner(&pool, &args[1..]).await,
+        Some("reset-password") => {
+            return prep50_books::modules::team::cli::reset_password(&pool, &args[1..]).await
+        }
+        Some("mark-paid") => {
+            return prep50_books::modules::payments::cli::mark_all_paid(&pool, &args[1..]).await
+        }
+        Some(other) => anyhow::bail!(
+            "unknown command {other:?} (try: migrate, owner, reset-password, mark-paid)"
+        ),
         None => {}
     }
 
@@ -38,13 +51,15 @@ async fn main() -> Result<()> {
     let state = AppState::new(pool, cfg, storage);
     if sync_on {
         tokio::spawn(sync::run(state.clone()));
-        tokio::spawn(deacons_server::modules::health::run(state.clone()));
+        tokio::spawn(prep50_books::modules::health::run(state.clone()));
     }
     if state.cfg.paystack.enabled() {
-        tokio::spawn(deacons_server::modules::payments::run(state.clone()));
+        tokio::spawn(prep50_books::modules::payments::run(state.clone()));
     }
     let service = app::router(state);
     tracing::info!("listening on {bind}");
-    Server::new(TcpListener::new(bind).bind().await).serve(service).await;
+    Server::new(TcpListener::new(bind).bind().await)
+        .serve(service)
+        .await;
     Ok(())
 }

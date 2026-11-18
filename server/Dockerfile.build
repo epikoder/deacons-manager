@@ -1,0 +1,43 @@
+# Compiles the release binary for `scripts/build-release.sh` and exports just the
+# binary and its checksum (`--target export`), so it can be copied to a server by
+# hand. The image `Dockerfile` is the other way to ship the same server.
+#
+# The toolchain is the same Rust image as `Dockerfile`; change it in both.
+ARG BUILDER_IMAGE=rust:1.95-slim
+ARG PLATFORM=linux/amd64
+FROM --platform=${PLATFORM} ${BUILDER_IMAGE} AS builder
+
+WORKDIR /build
+
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+# Migrations, the storefront loader and the built-in themes are `include_str!`d, so they are needed to build,
+# not to run: nothing reads them from disk in the exported binary.
+COPY migrations ./migrations
+COPY assets ./assets
+COPY themes ./themes
+
+# The binary's name, read from Cargo.toml's [[bin]] by `scripts/build-release.sh`.
+ARG BIN_NAME
+# The commit being built. `.git` is not copied in, so it is recorded beside the binary instead.
+ARG GIT_COMMIT=
+# The registry and git mounts hold the downloaded crates; the target mount the compiled ones. Old artifacts pile
+# up in the target cache, so past 10 GB it starts clean: one full compile, but nothing downloaded again.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/build/target \
+    if [ -d target ] && [ "$(du -sm target | cut -f1)" -gt 10240 ]; then \
+        find target -mindepth 1 -delete; \
+    fi && \
+    cargo build --release --locked && \
+    test -n "${BIN_NAME}" && \
+    cp "target/release/${BIN_NAME}" /server && \
+    test -s /server && \
+    echo "${GIT_COMMIT}" > /COMMIT && \
+    cd / && sha256sum server > /server.sha256
+
+# The script renames `server` to the binary's real name once the checksum has been checked.
+FROM scratch AS export
+COPY --from=builder /server /server
+COPY --from=builder /server.sha256 /server.sha256
+COPY --from=builder /COMMIT /COMMIT

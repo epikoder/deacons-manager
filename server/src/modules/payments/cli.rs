@@ -14,7 +14,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
-/// `deacons-server mark-paid (--all | --before YYYY-MM-DD) [--agent <id|email|phone|name>] [--yes]`
+/// `prep50-books mark-paid (--all | --before YYYY-MM-DD) [--agent <id|email|phone|name>] [--yes]`
 ///
 /// Without `--yes` nothing is changed; it only says what would be.
 pub async fn mark_all_paid(db: &PgPool, args: &[String]) -> Result<()> {

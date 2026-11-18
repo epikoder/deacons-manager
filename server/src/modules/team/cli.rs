@@ -24,7 +24,7 @@ fn password(args: &[String]) -> Result<(String, bool)> {
     }
 }
 
-/// `deacons-server owner --email a@b.c --name "Ada Lovelace" [--generate] [--promote]`
+/// `prep50-books owner --email a@b.c --name "Ada Lovelace" [--generate] [--promote]`
 pub async fn owner(db: &PgPool, args: &[String]) -> Result<()> {
     let email = flag(args, "--email").context("--email is required")?.trim().to_lowercase();
     if !util::valid_email(&email) {
@@ -32,7 +32,7 @@ pub async fn owner(db: &PgPool, args: &[String]) -> Result<()> {
     }
     let name = flag(args, "--name").unwrap_or_default();
     let (fname, lname) = name.trim().split_once(' ').map(|(a, b)| (a.to_string(), b.trim().to_string())).unwrap_or((name.trim().to_string(), String::new()));
-    let owner_role: uuid::Uuid = sqlx::query_scalar("SELECT id FROM rbac.role WHERE name = 'owner'").fetch_one(db).await.context("run `deacons-server migrate` first")?;
+    let owner_role: uuid::Uuid = sqlx::query_scalar("SELECT id FROM rbac.role WHERE name = 'owner'").fetch_one(db).await.context("run `prep50-books migrate` first")?;
     let existing: Option<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM auth.users WHERE lower(email) = $1 AND deleted_at IS NULL").bind(&email).fetch_optional(db).await?;
     let (pw, generated) = match existing {
         Some(_) if args.iter().any(|a| a == "--promote") && std::env::var("DEACONS_PASSWORD").is_err() && !args.iter().any(|a| a == "--generate") => (String::new(), false),
@@ -69,7 +69,7 @@ pub async fn owner(db: &PgPool, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `deacons-server reset-password --email a@b.c [--generate]`
+/// `prep50-books reset-password --email a@b.c [--generate]`
 pub async fn reset_password(db: &PgPool, args: &[String]) -> Result<()> {
     let email = flag(args, "--email").context("--email is required")?.trim().to_lowercase();
     let (pw, generated) = password(args)?;

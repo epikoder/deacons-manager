@@ -1,4 +1,4 @@
-"""End-to-end check of a running server against a database where `deacons-server migrate` has run
+"""End-to-end check of a running server against a database where `prep50-books migrate` has run
 and an owner exists (owner@local.test / localtest123). Run: python3 server/scripts/smoke.py"""
 import json, os, sys, time, urllib.request, urllib.error
 N=str(int(time.time()))[-7:]  # each run makes its own people, so it can be repeated

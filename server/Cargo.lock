@@ -864,35 +864,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
-name = "deacons-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bcrypt",
- "chrono",
- "csv",
- "hex",
- "hmac 0.12.1",
- "jsonwebtoken",
- "rand 0.9.5",
- "regex",
- "reqwest",
- "rustls",
- "rusty-s3",
- "salvo",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "testcontainers",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2739,6 +2710,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
+]
+
+[[package]]
+name = "prep50-books"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bcrypt",
+ "chrono",
+ "csv",
+ "hex",
+ "hmac 0.12.1",
+ "jsonwebtoken",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "rustls",
+ "rusty-s3",
+ "salvo",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "testcontainers",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

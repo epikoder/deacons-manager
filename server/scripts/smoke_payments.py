@@ -1,7 +1,7 @@
 """Turning in money, end to end: an agent pays for several delivered orders at once (through a stand-in for
 Paystack), the office records and corrects payments by hand, and the money figures follow.
 
-Needs a running server whose database has had `deacons-server migrate` run and has an owner, started with
+Needs a running server whose database has had `prep50-books migrate` run and has an owner, started with
 PAYSTACK_SECRET_KEY / PAYSTACK_PUBLIC_KEY / PAYSTACK_BASE_URL pointing at server/scripts/mock_paystack.py.
 
     SMOKE_BASE=http://127.0.0.1:8091 SMOKE_OWNER=owner@demo.test SMOKE_PASSWORD='Demo1234!' python3 server/scripts/smoke_payments.py

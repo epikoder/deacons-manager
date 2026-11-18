@@ -86,11 +86,11 @@ python3 server/scripts/smoke_payments.py          # money turned in, against a s
 
 | Command | What it does |
 |---|---|
-| `deacons-server` | run the API (and the order pull when `SYNC_ENABLED=true`) |
-| `deacons-server migrate` | apply the server's migrations (recorded in `server.migration`, safe to repeat) |
-| `deacons-server owner --email … [--name …] [--generate] [--promote]` | create an owner; the password comes from `DEACONS_PASSWORD` (never an argument) or `--generate`; `--promote` makes an existing user an owner |
-| `deacons-server reset-password --email … [--generate]` | set someone's office password and end their sessions |
-| `deacons-server mark-paid (--all \| --before YYYY-MM-DD) [--agent …] [--yes]` | mark delivered orders as already turned in (see "Money agents turn in"); without `--yes` it only says what it would do |
+| `prep50-books` | run the API (and the order pull when `SYNC_ENABLED=true`) |
+| `prep50-books migrate` | apply the server's migrations (recorded in `server.migration`, safe to repeat) |
+| `prep50-books owner --email … [--name …] [--generate] [--promote]` | create an owner; the password comes from `DEACONS_PASSWORD` (never an argument) or `--generate`; `--promote` makes an existing user an owner |
+| `prep50-books reset-password --email … [--generate]` | set someone's office password and end their sessions |
+| `prep50-books mark-paid (--all \| --before YYYY-MM-DD) [--agent …] [--yes]` | mark delivered orders as already turned in (see "Money agents turn in"); without `--yes` it only says what it would do |
 
 Existing users are mapped on first migration: the old `admin` role becomes **Owner**, everyone else **Manager**.
 
@@ -102,14 +102,14 @@ An agent who delivers an order owes the office what the customer paid, less the 
 - **Delivery pay must be set first.** What an agent keeps decides what they owe, so an order whose delivery pay the office hasn't set yet can't be paid for online (the agent sees "waiting for the office"; the office sees "pay not set"). The office can still record such a payment by hand.
 - **A payment holds many orders** (`payments.remittance` and `payments.remittance_order`); the orders in an open payment can't be put in a second one. An unfinished payment can be continued or cancelled by the agent or the office; one left open is checked with Paystack after 30 minutes and let go if the money never came.
 - **The office can record payments by hand** (**Payments → Record payments**): tick orders and mark them paid or unpaid, or update every order delivered in a date range (optionally one agent's), with a preview first. One payment is written per agent. Only payments recorded by hand can be undone; money that came through Paystack can't be marked unpaid here.
-- **Catching up older orders:** `deacons-server mark-paid --before 2026-10-31 --yes` (or `--all`, optionally `--agent <id|email|phone|name>`) marks every unpaid delivered order as already turned in, one `backfill` payment per agent, each order dated when it was delivered so past months read as paid. Without `--yes` it only says what it would change.
+- **Catching up older orders:** `prep50-books mark-paid --before 2026-10-31 --yes` (or `--all`, optionally `--agent <id|email|phone|name>`) marks every unpaid delivered order as already turned in, one `backfill` payment per agent, each order dated when it was delivered so past months read as paid. Without `--yes` it only says what it would change.
 - **Money screens:** **Payments → Money** (what agents owe, what came in and how, by month and by day, per agent), the Overview, the agent's profile and the agent portal. CSVs: `payments.csv` and `payment-orders.csv`, and payment columns on `orders.csv` and `agents.csv`. Access is its own area, `payments` (owner and manager: everything; accountant: everything; viewer: read).
 - **Setting up Paystack:** put `PAYSTACK_SECRET_KEY` and `PAYSTACK_PUBLIC_KEY` in the server's environment, and in the Paystack dashboard (Settings → API Keys & Webhooks) set the webhook URL to `https://<your server>/public/paystack/webhook`. Without the secret key agents can't pay online (the office can still record payments). Paystack's fee is taken from what the office receives; the agent pays exactly what they owe.
 
 ## Deploying
 
 1. Back up the database. Run the legacy migrations if the database is new (`./scripts/migrate.sh`).
-2. Run `deacons-server migrate` **before** starting the new server (it adds tables and a password-hashing guard so passwords the server hashes aren't hashed twice, and the payments tables: every existing delivered order starts out **unpaid**, so run `deacons-server mark-paid` for the ones that were settled before this existed).
+2. Run `prep50-books migrate` **before** starting the new server (it adds tables and a password-hashing guard so passwords the server hashes aren't hashed twice, and the payments tables: every existing delivered order starts out **unpaid**, so run `prep50-books mark-paid` for the ones that were settled before this existed).
 3. Set the server's environment (see `server/.env.example`): `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS` (the dashboard's address), `PUBLIC_API_URL` (where the server is reached from outside; storefronts send orders there), `SYNC_ENABLED=true`, the `S3_*` variables for publishing storefronts, and `PAYSTACK_SECRET_KEY` / `PAYSTACK_PUBLIC_KEY` for online payments (then set the webhook URL in Paystack, see above). Create an owner with the CLI.
 4. Set **Settings → Public API address** (or `PUBLIC_API_URL`) before the first publish, then **Storefronts → Publish all**.
 5. Build the dashboard with `VITE_API_URL=https://your-server bun run build` and serve `dist/client` as a static site (it needs no server of its own). The detail pages (`/agents/<id>`, `/affiliates/<id>`, `/storefronts/<id>`) can't be prerendered for every id, so each is prerendered **once** as a placeholder (`/agents/_/`, …; `+onBeforePrerenderStart.ts`) and the host must serve that placeholder for every id; the page reads its real id from the address (`useRouteId`). A plain "fall back to `index.html`" is **not** enough: it would show the Overview page at a detail address. The rules, in the host's own syntax:

@@ -1,0 +1,7 @@
+# Only what the build reads goes into the Docker context: not the compiled output, not secrets.
+target
+dist
+.env
+.env.*
+!.env.example
+scripts
