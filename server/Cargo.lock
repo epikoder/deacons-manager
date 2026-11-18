@@ -2720,6 +2720,7 @@ dependencies = [
  "bcrypt",
  "chrono",
  "csv",
+ "dotenvy",
  "hex",
  "hmac 0.12.1",
  "jsonwebtoken",

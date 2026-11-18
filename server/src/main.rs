@@ -12,6 +12,13 @@ async fn main() -> Result<()> {
 
     // reqwest and S3 signing need a process-wide TLS provider.
     let _ = rustls::crypto::ring::default_provider().install_default();
+    // Settings come from the environment; a `.env` file (in the working directory or beside the binary) fills in
+    // what the environment doesn't already set, so a service started by systemd or by hand needs no wrapper.
+    if dotenvy::dotenv().is_err() {
+        if let Some(beside) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(".env"))) {
+            let _ = dotenvy::from_path(beside);
+        }
+    }
     let cfg = Config::from_env()?;
     let pool = db::connect(&cfg.database_url).await?;
 

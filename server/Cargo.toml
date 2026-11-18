@@ -16,6 +16,7 @@ anyhow = "1"
 bcrypt = "0.19"
 chrono = { version = "0.4", features = ["serde"] }
 csv = "1"
+dotenvy = "0.15"
 hex = "0.4"
 hmac = "0.12"
 jsonwebtoken = { version = "11", default-features = false, features = [
