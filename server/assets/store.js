@@ -261,6 +261,18 @@
 		return { el: box, choose: choose };
 	}
 
+	/* A "read more" button: data-p50-toggle="<id>" opens and closes the element with that id (classes open / closed),
+	 * which is what a script on the theme's own page would have done. */
+	function toggleBox(btn, shadow) {
+		var box = shadow.getElementById ? shadow.getElementById(btn.getAttribute("data-p50-toggle")) : null;
+		if (!box) return;
+		var open = box.classList.toggle("open");
+		box.classList.toggle("closed", !open);
+		if (!btn.__p50label) btn.__p50label = btn.textContent;
+		btn.textContent = open ? "Show less \u2191" : btn.__p50label;
+		btn.setAttribute("aria-expanded", String(open));
+	}
+
 	/* ── The thank-you page: the theme's second page, drawn in place of the store once an order is in ── */
 	function thanks(root, site, opts, order) {
 		var theme = site.theme || {};
@@ -282,9 +294,10 @@
 		vars.order_phone = order.phone || "";
 		page.appendChild(scrub(render(parse(theme.thanks_html || ""), { vars: vars, products: site.products || [] }, null)));
 		page.addEventListener("click", function (e) {
-			var el = e.target && e.target.closest ? e.target.closest("[data-p50-back],a[href^='#']") : null;
+			var el = e.target && e.target.closest ? e.target.closest("[data-p50-back],[data-p50-toggle],a[href^='#']") : null;
 			if (!el) return;
 			e.preventDefault();
+			if (el.hasAttribute("data-p50-toggle")) return toggleBox(el, shadow);
 			if (el.hasAttribute("data-p50-back")) {
 				if (!opts.preview && onThanksPage()) { try { history.pushState({}, "", "/"); } catch (x) { /* stay on this address */ } }
 				var again = {};
@@ -360,8 +373,9 @@
 
 		/* Links inside the page: "choose a bundle" and in-page anchors, within the shadow root. */
 		page.addEventListener("click", function (e) {
-			var el = e.target && e.target.closest ? e.target.closest("[data-p50-choose],a[href^='#']") : null;
+			var el = e.target && e.target.closest ? e.target.closest("[data-p50-choose],[data-p50-toggle],a[href^='#']") : null;
 			if (!el) return;
+			if (el.hasAttribute("data-p50-toggle")) { e.preventDefault(); return toggleBox(el, shadow); }
 			var code = el.getAttribute("data-p50-choose");
 			if (code) form.choose(code);
 			var href = el.getAttribute("href");

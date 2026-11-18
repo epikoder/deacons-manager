@@ -1,7 +1,7 @@
-<div class="topbar" id="top">Thank you{{#if order_first_name}}, {{order_first_name}}{{/if}}! Your Prep50 book order {{order_ref}} has been received.</div>
+<div class="topbar">Your Prep50 book order has been received successfully.</div>
 
     <header class="wrap nav">
-        <a class="brand" href="#top" data-p50-back>Prep<span>50</span></a>
+        <a class="brand" href="/">Prep<span>50</span></a>
         <span class="nav-note">Pass without cheating.</span>
     </header>
 
@@ -12,7 +12,7 @@
                     <div class="confirmed">&#10003; Order received</div>
                     <div class="eyebrow">Your books are only the beginning</div>
                     <h1>Now turn practice into <em>exam readiness.</em></h1>
-                    <p class="hero-copy">We will call {{#if order_phone}}you on <b>{{order_phone}}</b> {{/if}}to confirm the subjects in your bundle{{#if order_product}} ({{order_product}}, {{order_amount_text}}){{/if}}. While you wait, choose the
+                    <p class="hero-copy">We will call to confirm the subjects in your bundle. While you wait, choose the
                         extra support your child needs most: expert coaching to stay consistent, or a realistic Mock
                         JAMB to reveal where they truly stand.</p>
                     <a class="btn btn-primary" href="#choose">Choose the right next step &darr;</a>
@@ -40,7 +40,7 @@
                             </div>
                         </div>
                     </div>
-                    {{#if phone}}<p class="micro">Need help? Call <a href="{{call_link}}"><b>{{phone}}</b></a>{{#if whatsapp_link}} or <a href="{{whatsapp_link}}" target="_blank" rel="noopener"><b>WhatsApp us</b></a>{{/if}}</p>{{/if}}
+                    <p class="micro">Need help? Call {{#if phone}}<a href="{{call_link}}"><b>{{phone}}</b></a> or {{/if}}<a href="tel:+2347039917822"><b>07039917822</b></a></p>
                 </aside>
             </div>
         </section>
@@ -120,33 +120,31 @@
                     </p>
                 </aside>
                 <article class="prose">
-                    <div class="story-open">
-<p>I remember walking into our tutorial hall one morning in 2019 and seeing about 120 students
+                    <div class="story-reveal closed" id="storyText">
+                        <p>I remember walking into our tutorial hall one morning in 2019 and seeing about 120 students
                             preparing for UTME. We had taught them. They had books. But I needed them to see, for
                             themselves, how much they could actually recall under exam conditions.</p>
-<p>I asked everyone to bring out a smartphone and take a full Prep50 Mock. Some were excited;
+                        <p>I asked everyone to bring out a smartphone and take a full Prep50 Mock. Some were excited;
                             others were hesitant. Then the room became silent. For two hours, the usual chatter gave way
                             to a very different reality.</p>
-<div class="turning">Seven students scored above 300. More than half did not reach 200.</div>
-</div>
-<details class="story-more">
-<summary class="read-more">Read the full story &darr;</summary>
-<p>This was not simply a set of numbers. It was a mirror. Some students discovered that they
+                        <div class="turning">Seven students scored above 300. More than half did not reach 200.</div>
+                        <p>This was not simply a set of numbers. It was a mirror. Some students discovered that they
                             were on the right path. Many realised&mdash;while there was still time&mdash;that their
                             present level of preparation would not take them to Medicine, Law, Engineering or the course
                             they hoped to study.</p>
-<p>Something changed after that morning. Attendance improved. The casual conversations reduced.
+                        <p>Something changed after that morning. Attendance improved. The casual conversations reduced.
                             Students who had needed repeated reminders began to take greater ownership of their
                             preparation.</p>
-<p>Parents can provide a good school, strong textbooks and special tutors. Yet real progress
+                        <p>Parents can provide a good school, strong textbooks and special tutors. Yet real progress
                             accelerates when the student personally understands the gap between where they are and where
                             they want to be. That is self-agency: not fear, but a clear reason to act.</p>
-<p>The best part was that this was not the main UTME. They still had weeks to improve. The Mock
+                        <p>The best part was that this was not the main UTME. They still had weeks to improve. The Mock
                             created urgency without making the final result irreversible.</p>
-<p>That is why Prep50 Mock is not positioned as &ldquo;just another exam.&rdquo; It gives a
+                        <p>That is why Prep50 Mock is not positioned as &ldquo;just another exam.&rdquo; It gives a
                             student a realistic experience, shows what is working, reveals what is weak and creates a
                             practical starting point for the next phase of study.</p>
-</details>
+                    </div>
+                    <button class="read-more" id="readMore" data-p50-toggle="storyText" aria-expanded="false" aria-controls="storyText">Read the full story &darr;</button>
                     <p><a class="btn btn-primary" href="https://mock.prep50.ng/register" target="_blank" rel="noopener">Give your child
                             an honest readiness check &rarr;</a></p>
                 </article>
@@ -187,7 +185,7 @@
                         Tutorials</a>
                 </div>
                 <div class="actions" style="margin-top:14px">
-                    <a class="btn btn-primary" href="#top" data-p50-back>Order more books</a>
+                    <a class="btn btn-primary" href="/#order">Order more books</a>
                 </div>
             </div>
         </section>

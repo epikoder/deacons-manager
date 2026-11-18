@@ -73,13 +73,31 @@
 		mount.appendChild(p);
 	}
 
-	function start(site, fromCache) {
-		var v = site.assets ? "?v=" + encodeURIComponent(site.assets) : "";
+	/* The page script and style start downloading at once, in step with the store's data, instead of after it:
+	 * a visitor far from the bucket pays one round trip for all three instead of three in a row. */
+	var cssUrl = "";
+	var storeWaiters = [];
+	var storeStarted = false;
+	function loadStore(version) {
+		if (storeStarted) return;
+		storeStarted = true;
+		var v = version ? "?v=" + encodeURIComponent(version) : "";
+		cssUrl = base + "store.css" + v;
+		var pre = document.createElement("link");
+		pre.rel = "preload"; pre.as = "style"; pre.href = cssUrl;
+		document.head.appendChild(pre);
 		addJs(base + "store.js" + v, function () {
-			if (window.Prep50Store) {
-				window.Prep50Store.mount(mount, site, { cached: !!fromCache, css: base + "store.css" + v });
-				mount.setAttribute("data-p50", "ready");
-			} else { unavailable(); }
+			var w = storeWaiters.splice(0);
+			for (var i = 0; i < w.length; i++) w[i]();
+		});
+	}
+	function whenStore(cb) { if (window.Prep50Store) cb(); else storeWaiters.push(cb); }
+
+	function show(site, fromCache) {
+		whenStore(function () {
+			if (mount.getAttribute("data-p50") === "ready") return;
+			window.Prep50Store.mount(mount, site, { cached: !!fromCache, css: cssUrl });
+			mount.setAttribute("data-p50", "ready");
 		});
 	}
 
@@ -92,14 +110,25 @@
 			function () { var m = cacheGet(hk); cb(m ? (m[host] || "") : ""); });
 	}
 
+	/* A copy this browser saw in the last week is drawn at once while a fresh one is fetched for next time, so a
+	 * returning visitor never waits on the bucket. Prices on the form are only a guide: the order is priced by the server. */
+	var FRESH_MS = 7 * 24 * 3600 * 1000;
 	withSlug(function (s) {
 		if (!s) return unavailable();
 		var key = "p50.site." + s;
-		get(root + "sites/" + encodeURIComponent(s) + ".json",
-			function (site) { cachePut(key, site); start(site, false); },
-			function () {
-				var c = cacheGet(key);
-				if (c) start(c, true); else unavailable();
-			});
+		var url = root + "sites/" + encodeURIComponent(s) + ".json";
+		var entry = cacheGet(key);
+		var saved = entry && entry.site ? entry : null;                 // { at, site }
+		var old = saved ? saved.site : (entry && entry.slug ? entry : null);   // an older copy, kept as a fallback
+		if (saved && Date.now() - saved.at < FRESH_MS) {
+			loadStore(saved.site.assets);
+			show(saved.site, false);
+			get(url, function (site) { cachePut(key, { at: Date.now(), site: site }); }, function () { /* next time */ });
+			return;
+		}
+		loadStore("");
+		get(url,
+			function (site) { cachePut(key, { at: Date.now(), site: site }); show(site, false); },
+			function () { if (old) show(old, true); else unavailable(); });
 	});
 })();

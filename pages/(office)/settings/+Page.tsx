@@ -9,37 +9,59 @@ import { Card, Field, PageHeader, TableState } from "@/ui/kit";
 import { Modal } from "@/ui/modal";
 import { fail, toast } from "@/ui/toast";
 
-interface Settings { fields: { key: string; label: string; help: string; kind: string }[]; values: Record<string, string | number> }
+interface Field_ { key: string; label: string; help: string; kind: string }
+interface Settings { fields: Field_[]; values: Record<string, string | number> }
 interface Source { id: number; name: string; url: string; kind: string; site_url: string; since: string; active: boolean; last_pulled_at: string | null; last_error: string; last_count: number; replaced_by: string; retired_at: string | null; orders: number }
+
+/** What the office sets once for everything, grouped by what it affects. Each group has its own Save. */
+const GROUPS: { title: string; subtitle: string; keys: string[]; after?: string }[] = [
+	{ title: "Pricing and earnings", subtitle: "What a book costs the office, what the office keeps, and how far an affiliate may raise a price. Money is in whole naira.", keys: ["book_cost", "office_rate", "max_markup"], after: "Saved. Publish the stores to update their prices" },
+	{ title: "Customer contact", subtitle: "What every storefront shows a customer for help and chat.", keys: ["whatsapp_group_link", "whatsapp_message"], after: "Saved. Publish the stores to update their pages" },
+	{ title: "Connecting stores", subtitle: "Where a store’s domain points, and where the stores send their orders.", keys: ["edge_host", "edge_ip", "api_url"], after: "Saved. Publish the stores to update their pages" },
+];
 
 export default function SettingsPage() {
 	useTitle("Settings");
 	const write = useCan()("settings", true);
 	const q = useQuery(() => get<Settings>("/api/settings"), []);
-	const [v, setV] = useState<Record<string, string | number>>({});
-	const [busy, setBusy] = useState(false);
-	useEffect(() => q.data && setV(q.data.values), [q.data]);
-	const save = async () => {
-		setBusy(true);
-		try { await put("/api/settings", v); toast.success("Settings saved — publish the stores to update their pages"); q.reload(); } catch (e) { fail(e); } finally { setBusy(false); }
-	};
-	const strs = (o: Record<string, string | number>) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, String(x)]));
-	const dirty = !!q.data && changed(strs(v), strs(q.data.values));
+	const fields = q.data?.fields ?? [];
+	const known = new Set(GROUPS.flatMap((g) => g.keys));
+	const groups = [...GROUPS, { title: "Other", subtitle: "", keys: fields.filter((f) => !known.has(f.key)).map((f) => f.key) }];
 	return (
 		<>
-			<PageHeader title="Settings">Values the office sets once for everything. Money is in whole naira.</PageHeader>
-			<Card title="Money and contact" actions={write && <button className="btn btn-primary btn-sm" disabled={busy || !dirty} onClick={() => void save()}>{busy && <span className="loading loading-spinner loading-xs" />}Save</button>}>
-				<div className="grid gap-4 md:grid-cols-2">
-					{q.data?.fields.map((f) => (
-						<Field key={f.key} label={f.label} hint={f.help}>
-							<input className="input input-sm w-full" type={f.kind === "number" || f.kind === "percent" ? "number" : "text"} disabled={!write} value={v[f.key] ?? ""} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
-						</Field>
-					))}
-				</div>
-				{q.error && <p className="text-error">{q.error}</p>}
-			</Card>
+			<PageHeader title="Settings">Values the office sets once for everything.</PageHeader>
+			{q.loading && !q.data && <div className="skeleton h-40 w-full" />}
+			{q.error && <p className="text-error">{q.error}</p>}
+			{q.data && groups.map((g) => {
+				const mine = fields.filter((f) => g.keys.includes(f.key));
+				return mine.length ? <SettingsGroup key={g.title} title={g.title} subtitle={g.subtitle} fields={mine} values={q.data!.values} write={write} after={g.after} onSaved={q.reload} /> : null;
+			})}
 			<Sources write={write} />
 		</>
+	);
+}
+
+function SettingsGroup({ title, subtitle, fields, values, write, after, onSaved }: { title: string; subtitle: string; fields: Field_[]; values: Record<string, string | number>; write: boolean; after?: string; onSaved: () => void }) {
+	const saved = Object.fromEntries(fields.map((f) => [f.key, String(values[f.key] ?? "")]));
+	const [v, setV] = useState<Record<string, string>>(saved);
+	const [busy, setBusy] = useState(false);
+	const savedKey = JSON.stringify(saved);
+	useEffect(() => setV(saved), [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+	const dirty = changed(v, saved);
+	const save = async () => {
+		setBusy(true);
+		try { await put("/api/settings", v); toast.success(after ?? "Settings saved"); onSaved(); } catch (e) { fail(e); } finally { setBusy(false); }
+	};
+	return (
+		<Card title={title} subtitle={subtitle || undefined} actions={write && dirty && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void save()}>{busy && <span className="loading loading-spinner loading-xs" />}Save</button>}>
+			<div className="grid gap-4 md:grid-cols-2">
+				{fields.map((f) => (
+					<Field key={f.key} label={f.label} hint={f.help}>
+						<input className="input input-sm w-full" type={f.kind === "number" || f.kind === "percent" ? "number" : "text"} disabled={!write} value={v[f.key] ?? ""} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
+					</Field>
+				))}
+			</div>
+		</Card>
 	);
 }
 

@@ -98,7 +98,7 @@ export function SiteProfileForm({ value, vars, onSave, busy, readOnly, affiliate
 		<Card
 			title="Store details"
 			subtitle={theme ? `What the “${theme.name}” theme shows on the store’s page.` : "What the store’s page shows."}
-			actions={!readOnly && <button className="btn btn-primary btn-sm" disabled={busy || !changed(p, value)} onClick={() => onSave(p)}>{busy && <span className="loading loading-spinner loading-xs" />}Save details</button>}
+			actions={!readOnly && changed(p, value) && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onSave(p)}>{busy && <span className="loading loading-spinner loading-xs" />}Save details</button>}
 		>
 			<div className="grid gap-4 md:grid-cols-2">
 				{shown.map(input)}

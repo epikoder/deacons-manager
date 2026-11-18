@@ -48,7 +48,7 @@ export default function Store() {
 		<>
 			<PageHeader title="My store">Set your prices and look. Changes go live as soon as you save.{s.status !== "active" && " The office has switched your store off, so it isn’t taking orders."}</PageHeader>
 			<div className="grid gap-5 lg:grid-cols-2">
-				<Card title="Prices" subtitle="Add your own amount on top of the default price. Your markup is all yours." actions={<button className="btn btn-primary btn-sm" disabled={busy === "prices" || !pricesDirty} onClick={() => void run("prices", () => put("/affiliate/site/prices", { markups }), "Prices")}>{busy === "prices" && <span className="loading loading-spinner loading-xs" />}Save prices</button>}>
+				<Card title="Prices" subtitle="Add your own amount on top of the default price. Your markup is all yours." actions={pricesDirty && <button className="btn btn-primary btn-sm" disabled={busy === "prices"} onClick={() => void run("prices", () => put("/affiliate/site/prices", { markups }), "Prices")}>{busy === "prices" && <span className="loading loading-spinner loading-xs" />}Save prices</button>}>
 					<ul className="flex flex-col gap-4">
 						{s.prices.map((p) => (
 							<li key={p.product_id} className="flex flex-wrap items-center justify-between gap-3 text-sm">

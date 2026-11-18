@@ -97,9 +97,4 @@
   .p50 .actions{display:grid}
   .p50 .actions .btn{width:100%}
 }
-.p50 details.story-more summary{list-style:none;cursor:pointer;display:inline-block}
-.p50 details.story-more summary::-webkit-details-marker{display:none}
-.p50 details.story-more[open] summary{display:none}
-.p50 details.story-more{margin-bottom:1rem}
-.p50 .read-more{padding:8px 0;color:var(--blue);font:800 1rem "DM Sans",sans-serif}
 .p50 a{color:inherit}

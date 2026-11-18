@@ -20,6 +20,7 @@ use crate::{
 const LOADER: &str = include_str!("../../../assets/loader.js");
 const STORE_JS: &str = include_str!("../../../assets/store.js");
 const STORE_CSS: &str = include_str!("../../../assets/store.css");
+const PHP_LOADER: &str = include_str!("../../../assets/prep50-store.php");
 
 pub fn loader_js() -> &'static str {
     LOADER
@@ -377,6 +378,8 @@ pub async fn publish_site(state: &AppState, id: Uuid, api_url: &str, force: bool
     snap.updated_at = chrono::Utc::now().to_rfc3339();
     let body = serde_json::to_vec(&snap).map_err(ApiError::internal)?;
     state.storage.put_public(&key, "application/json", "public, max-age=60", body).await.map_err(|e| upload_failed("the storefront", e))?;
+    // A host that keeps its own copy (the cPanel loader) looks at this small file to know when to fetch again.
+    state.storage.put_public(&format!("{SITES}{}.hash", site.slug), "text/plain; charset=utf-8", "public, max-age=30", sum.clone().into_bytes()).await.map_err(|e| upload_failed("the storefront's hash", e))?;
     sqlx::query("INSERT INTO affiliates.snapshot (affiliate_id, hash, published_at) VALUES ($1, $2, now()) ON CONFLICT (affiliate_id) DO UPDATE SET hash = EXCLUDED.hash, published_at = now()")
         .bind(id)
         .bind(&sum)
@@ -449,17 +452,64 @@ pub async fn publish_all(state: &AppState, api_url: &str, force: bool) -> Result
     Ok(out)
 }
 
-/// What a site's host needs: one block of HTML. The text inside the div is only
-/// seen if the bucket can't be reached at all, so it carries a way to order.
-pub fn embed_snippet(state: &AppState, slug: &str, phone: &str) -> String {
-    let fallback = match crate::util::normalize_phone(phone) {
+/// What shows in the page until the store has loaded (and stays if the bucket can't be reached at all), so it carries a way to order.
+fn fallback_text(phone: &str) -> String {
+    match crate::util::normalize_phone(phone) {
         Some(p) => format!("Prep50 Books: call or WhatsApp <a href=\"tel:{p}\">{p}</a> to order."),
         None => "Prep50 Books: please try again in a moment.".to_string(),
-    };
+    }
+}
+
+/// What a site's host needs: one block of HTML.
+pub fn embed_snippet(state: &AppState, slug: &str, phone: &str) -> String {
+    let fallback = fallback_text(phone);
     format!(
         "<div id=\"prep50-store\"><p style=\"font:16px system-ui,sans-serif;text-align:center;padding:48px 16px\">{fallback}</p></div>\n<script src=\"{}\" data-site=\"{slug}\" async></script>",
         state.storage.public_url(&format!("{ASSETS}loader.js"))
     )
+}
+
+/// One file the affiliate's host needs: where it goes and what is in it.
+#[derive(Serialize)]
+pub struct GuideFile {
+    pub path: &'static str,
+    pub code: String,
+}
+
+/// The two ways to put a store on the affiliate's own hosting, as complete files.
+///   static: an `index.html` and a `thank-you/index.html` that each hold the snippet.
+///   php:    an `index.php` that keeps its own copy of the store, and a `thank-you/index.php` that points at it.
+#[derive(Serialize)]
+pub struct Guide {
+    #[serde(rename = "static")]
+    pub static_files: Vec<GuideFile>,
+    pub php: Vec<GuideFile>,
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+pub fn guide(state: &AppState, slug: &str, name: &str, phone: &str) -> Guide {
+    let snippet = embed_snippet(state, slug, phone);
+    let page = |title: &str| {
+        format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>{}</title>\n<style>html,body{{margin:0}}</style>\n</head>\n<body>\n{snippet}\n</body>\n</html>\n",
+            html_escape(title)
+        )
+    };
+    let title = if name.trim().is_empty() { "Prep50 Books" } else { name.trim() };
+    let root = state.storage.public_url(SITES).trim_end_matches("sites/").to_string();
+    let php_text = |s: &str| s.replace('\\', "").replace('\'', "\u{2019}").replace("*/", "").replace('\n', " ");
+    let php = PHP_LOADER
+        .replace("{{SLUG}}", &php_text(slug))
+        .replace("{{ROOT}}", &php_text(&root))
+        .replace("{{NAME}}", &php_text(title))
+        .replace("{{FALLBACK}}", &fallback_text(phone));
+    Guide {
+        static_files: vec![GuideFile { path: "index.html", code: page(title) }, GuideFile { path: "thank-you/index.html", code: page(&format!("Thank you | {title}")) }],
+        php: vec![GuideFile { path: "index.php", code: php }, GuideFile { path: "thank-you/index.php", code: "<?php\n// The thank-you page is the same store: it shows the thank-you view when opened at /thank-you.\nrequire __DIR__ . '/../index.php';\n".to_string() }],
+    }
 }
 
 /// Whether what is published still matches what the database now says.

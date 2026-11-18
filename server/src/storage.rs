@@ -72,25 +72,56 @@ impl Storage {
                 Ok(())
             }
             Self::S3 { bucket, credentials, http, .. } => {
+                // Text is stored compressed and says so: every browser unpacks it, and a visitor far from the bucket
+                // downloads a sixth of the bytes (the store's data is large). Pictures and PDFs are already compressed.
+                let (bytes, gzip) = if compressible(content_type) { (gzip_bytes(&bytes)?, true) } else { (bytes, false) };
                 let mut action = PutObject::new(bucket, Some(credentials), key);
                 action.headers_mut().insert("content-type", content_type);
                 action.headers_mut().insert("cache-control", cache_control);
                 action.headers_mut().insert("x-amz-acl", "public-read");
+                if gzip {
+                    action.headers_mut().insert("content-encoding", "gzip");
+                }
                 let url = action.sign(Duration::from_secs(300));
-                let resp = http
-                    .put(url)
-                    .header("content-type", content_type)
-                    .header("cache-control", cache_control)
-                    .header("x-amz-acl", "public-read")
-                    .body(bytes)
-                    .send()
-                    .await
-                    .context("upload")?;
+                let mut req = http.put(url).header("content-type", content_type).header("cache-control", cache_control).header("x-amz-acl", "public-read");
+                if gzip {
+                    req = req.header("content-encoding", "gzip");
+                }
+                let resp = req.body(bytes).send().await.context("upload")?;
                 if !resp.status().is_success() {
                     bail!("the bucket answered {}", resp.status());
                 }
                 Ok(())
             }
         }
+    }
+}
+
+fn compressible(content_type: &str) -> bool {
+    let t = content_type.split(';').next().unwrap_or("").trim();
+    t == "application/json" || t == "application/javascript" || t.starts_with("text/")
+}
+
+fn gzip_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(bytes).context("compress")?;
+    enc.finish().context("compress")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_compressed_and_pictures_are_not() {
+        assert!(compressible("application/json"));
+        assert!(compressible("application/javascript; charset=utf-8"));
+        assert!(compressible("text/css; charset=utf-8"));
+        assert!(!compressible("image/jpeg"));
+        assert!(!compressible("application/pdf"));
+        let text = "x".repeat(10_000);
+        let z = gzip_bytes(text.as_bytes()).unwrap();
+        assert!(z.len() < 200 && z[..2] == [0x1f, 0x8b], "gzip magic and a small result");
     }
 }

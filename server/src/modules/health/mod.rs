@@ -15,7 +15,8 @@ use crate::{error::ApiError, state::AppState};
 
 /// A page that answers slower than this is reported as slow.
 const SLOW_MS: i32 = 3000;
-const LOADER_MARK: &str = "affiliates/v1/loader.js";
+/// What a page that shows the store contains: the pasted snippet, or the cPanel loader's own copy.
+const LOADER_MARKS: [&str; 2] = ["affiliates/v1/loader.js", "p50-store/v1/loader.js"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -86,7 +87,10 @@ pub async fn probe(state: &AppState, url: &str, look_for_stub: bool) -> Probe {
             let ok = code.as_u16() < 400;
             let embed = if look_for_stub && ok {
                 match r.bytes().await {
-                    Ok(b) => Some(String::from_utf8_lossy(&b[..b.len().min(1_000_000)]).contains(LOADER_MARK)),
+                    Ok(b) => {
+                        let page = String::from_utf8_lossy(&b[..b.len().min(1_000_000)]);
+                        Some(LOADER_MARKS.iter().any(|m| page.contains(m)))
+                    },
                     Err(_) => None,
                 }
             } else {

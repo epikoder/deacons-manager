@@ -6,6 +6,7 @@ import { naira } from "@/ui/format";
 import { changed, useQuery, useTitle, useRouteId } from "@/ui/hooks";
 import { Card, Field, PageHeader } from "@/ui/kit";
 import { DailyChart, DomainLine, HealthBadge, conversion, type SitePerf } from "@/ui/siteHealth";
+import { DeploymentGuide, type Guide } from "@/ui/deploymentGuide";
 import { DnsBadge, DnsInstructions, MODES, ModeBadge, type DomainInfo, type Edge } from "@/ui/domains";
 import { SiteProfileForm, type Profile } from "@/ui/siteProfile";
 import { ThemePicker } from "@/ui/themePicker";
@@ -15,7 +16,7 @@ import { fail, toast } from "@/ui/toast";
 interface Site {
 	affiliate_id: string; slug: string; name: string; status: string; phone: string; theme_id: number | null; pixel_id: string; notes: string; domains: string[]; profile: Profile; vars: Record<string, string>;
 	prices: { product_id: number; code: string; name: string; books: number; default: number; markup: number; price: number }[];
-	published_at: string | null; pending: boolean; url: string; embed: string;
+	published_at: string | null; pending: boolean; url: string; embed: string; guide: Guide;
 	domain_modes?: Record<string, "stub" | "hosted">; edge?: Edge;
 }
 
@@ -52,7 +53,7 @@ export default function StorePage() {
 	return (
 		<>
 			<a href="/storefronts" className="btn btn-ghost btn-sm w-fit -ml-2">← Storefronts</a>
-			<PageHeader title={s.name} actions={<><a className="btn btn-sm" href={`/affiliates/${s.affiliate_id}`}>Affiliate</a>{write && <button className="btn btn-primary btn-sm" disabled={busy || !s.pending} title={s.pending ? undefined : "Nothing has changed since the last publish"} onClick={async () => (await confirmAction({ title: `Publish ${s.name}’s store?`, message: "Visitors see the new prices, theme and contact details within a minute.", confirmText: "Publish" })) && run(() => post(`/api/storefront/sites/${id}/publish`, { force: true }), "Store published")}>Publish{s.pending && s.published_at ? " changes" : ""}</button>}</>}>
+			<PageHeader title={s.name} actions={<><a className="btn btn-sm" href={`/affiliates/${s.affiliate_id}`}>Affiliate</a>{write && s.pending && <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => (await confirmAction({ title: `Publish ${s.name}’s store?`, message: "Visitors see the new prices, theme and contact details within a minute.", confirmText: "Publish" })) && run(() => post(`/api/storefront/sites/${id}/publish`, { force: true }), "Store published")}>Publish{s.pending && s.published_at ? " changes" : ""}</button>}</>}>
 				{s.slug} · {s.published_at ? `published ${new Date(s.published_at).toLocaleString("en-NG")}` : "never published"}{s.pending && " · changes waiting"}
 			</PageHeader>
 
@@ -85,14 +86,14 @@ export default function StorePage() {
 			</Card>
 
 			<div className="grid gap-5 lg:grid-cols-2">
-				<Card title="Store settings" actions={write && <button className="btn btn-primary btn-sm" disabled={busy || !settingsDirty} onClick={() => void run(() => put(`/api/storefront/sites/${id}`, { pixel_id: f.pixel_id, notes: f.notes, status: f.status }), "Store saved")}>Save</button>}>
+				<Card title="Store settings" actions={write && settingsDirty && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void run(() => put(`/api/storefront/sites/${id}`, { pixel_id: f.pixel_id, notes: f.notes, status: f.status }), "Store saved")}>Save</button>}>
 					<div className="flex flex-col gap-3">
 						<Field label="Pixel id (optional)"><input className="input input-sm w-full" value={f.pixel_id} onChange={(e) => setF({ ...f, pixel_id: e.target.value })} disabled={!write} /></Field>
 						<Field label="Office notes"><input className="input input-sm w-full" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} disabled={!write} /></Field>
 						<label className="flex items-center gap-2 text-sm"><input type="checkbox" className="toggle toggle-sm toggle-primary" checked={f.status === "active"} disabled={!write} onChange={(e) => setF({ ...f, status: e.target.checked ? "active" : "disabled" })} /> Taking orders</label>
 					</div>
 				</Card>
-				<Card title="Prices" subtitle="The default plus the affiliate’s markup. The office keeps its cut of the default only." actions={write && <button className="btn btn-primary btn-sm" disabled={busy || !pricesDirty} onClick={() => void run(() => put(`/api/storefront/sites/${id}/prices`, { markups }), "Prices saved")}>Save</button>}>
+				<Card title="Prices" subtitle="The default plus the affiliate’s markup. The office keeps its cut of the default only." actions={write && pricesDirty && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void run(() => put(`/api/storefront/sites/${id}/prices`, { markups }), "Prices saved")}>Save</button>}>
 					<ul className="flex flex-col gap-3">
 						{s.prices.map((p) => (
 							<li key={p.product_id} className="flex items-center justify-between gap-3 text-sm">
@@ -140,15 +141,7 @@ export default function StorePage() {
 				)}
 			</Card>
 
-			{(!s.domains.length || s.domains.some((d) => (s.domain_modes?.[d] ?? "stub") === "stub")) && (
-				<Card title="Put it on their site" subtitle="For an address on the affiliate’s own hosting: paste this where the store should appear. It never needs changing again.">
-					<pre className="overflow-x-auto rounded-box bg-base-200 p-4 text-xs">{s.embed}</pre>
-					<button className="btn btn-sm mt-3" onClick={() => navigator.clipboard?.writeText(s.embed).then(() => toast.success("Copied"))}>Copy snippet</button>
-					<p className="mt-4 text-sm text-base-content/70">
-						<b>Thank-you address.</b> After an order the visitor is moved to <code>/thank-you</code> on the same site (without reloading, so nothing can fail), and that address is what a Meta Pixel page rule counts. For the address to also work when opened or reloaded, put <b>the same snippet</b> on a page at <code>/thank-you</code> (on cPanel: a folder named <code>thank-you</code> with an <code>index.php</code> or <code>index.html</code> holding it). A domain served from here does this by itself.
-					</p>
-				</Card>
-			)}
+			{s.domains.some((d) => (s.domain_modes?.[d] ?? "stub") === "stub") && <DeploymentGuide guide={s.guide} />}
 		</>
 	);
 }

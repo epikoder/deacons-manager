@@ -526,6 +526,7 @@ async fn show_site(req: &mut Request, depot: &mut Depot) -> Res {
         "profile": { "display_name": site.display_name, "phone": site.site_phone, "whatsapp_phone": site.whatsapp_phone, "whatsapp_message": site.whatsapp_message, "email": site.email, "address": site.address, "tagline": site.tagline, "about": site.about, "links": site.links },
         "vars": snap.vars, "theme": snap.theme.key,
         "url": state.storage.public_url(&format!("{}{}.json", publish::SITES, site.slug)), "embed": publish::embed_snippet(&state, &site.slug, site.shown_phone()),
+        "guide": publish::guide(&state, &site.slug, &site.name, site.shown_phone()),
     })))
 }
 
