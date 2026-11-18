@@ -1,4 +1,6 @@
 {
+  "name": "deacons-manager",
+  "private": true,
   "scripts": {
     "dev": "vike dev",
     "build": "vike build",
