@@ -37,6 +37,40 @@
 		window.fbq("track", "PageView");
 	}
 
+	/* ── The thank-you address ──
+	 * Once an order is in, the page moves to /thank-you (no reload, so it can't fail on a host that has no such page)
+	 * and shows the thank-you page there. Opening /thank-you directly (a reload, or a host with the same snippet on
+	 * that path) shows it too. That address is what a Meta Pixel "page visited" rule or a URL-based conversion counts. */
+	var THANKS_PATH = "/thank-you";
+	function onThanksPage() { return /\/thank-you\/?$/i.test(location.pathname); }
+	function saveOrder(order) { try { sessionStorage.setItem("p50.order", JSON.stringify(order)); } catch (e) { /* private mode: the page still works */ } }
+	function savedOrder() { try { return JSON.parse(sessionStorage.getItem("p50.order") || "null"); } catch (e) { return null; } }
+	/* A Lead is counted once per order, however often the thank-you page is shown. */
+	function lead(order) {
+		if (!window.fbq || !order || !order.ref) return;
+		try {
+			var key = "p50.lead." + order.ref;
+			if (sessionStorage.getItem(key)) return;
+			sessionStorage.setItem(key, "1");
+		} catch (e) { /* count it anyway */ }
+		window.fbq("track", "Lead", { value: order.amount, currency: "NGN" });
+	}
+	/* Moves the address to /thank-you and counts that as a page view (the pixel's own history tracking is switched
+	 * off first, so it is counted once, here). */
+	function goThanks() {
+		try {
+			if (window.fbq) window.fbq.disablePushState = true;
+			if (history.pushState && !onThanksPage()) history.pushState({ p50: "thanks" }, "", THANKS_PATH);
+			if (window.fbq) window.fbq("track", "PageView");
+		} catch (e) { /* the address is a nicety: never break the thank-you page over it */ }
+	}
+	/* Back and forward between the store and /thank-you draw the right one. */
+	function watchHistory(root, site, opts) {
+		if (root.__p50history) return;
+		root.__p50history = true;
+		window.addEventListener("popstate", function () { mount(root, site, opts); });
+	}
+
 	function post(url, body, ok, bad) {
 		var x = new XMLHttpRequest();
 		x.open("POST", url, true);
@@ -204,7 +238,7 @@
 				site: site.slug, product: chosen, full_name: inputs.full_name.value, phone: inputs.phone.value,
 				email: inputs.email.value, state: stateSel.value, address: inputs.address.value,
 			}, function (order) {
-				if (window.fbq) window.fbq("track", "Lead", { value: order.amount, currency: "NGN" });
+				if (!opts.preview) { saveOrder(order); goThanks(); lead(order); }  /* move first, so both events carry the /thank-you address */
 				/* A theme with a thank-you page shows it in place of the store. */
 				if (opts.onOrdered && opts.onOrdered(order)) return;
 				box.innerHTML = "";
@@ -252,6 +286,7 @@
 			if (!el) return;
 			e.preventDefault();
 			if (el.hasAttribute("data-p50-back")) {
+				if (!opts.preview && onThanksPage()) { try { history.pushState({}, "", "/"); } catch (x) { /* stay on this address */ } }
 				var again = {};
 				for (var o in opts) if (own(opts, o) && o !== "view") again[o] = opts[o];
 				mount(root, site, again);
@@ -275,6 +310,15 @@
 		if (opts.view === "thanks" && theme.thanks_html) {
 			var first = (site.products || [])[0] || {};
 			return thanks(root, site, opts, { ref: "AF0000-DEMO", full_name: "Ada Obi", product_name: first.name || "Prep50 bundle", amount: first.price || 0, phone: (site.contact && site.contact.phone) || "08031234567" });
+		}
+		if (!opts.preview) watchHistory(root, site, opts);
+		/* The /thank-you address: the thank-you page, with what is known of the order (it may be a plain visit). */
+		if (!opts.preview && onThanksPage() && theme.thanks_html) {
+			var seen = savedOrder() || {};
+			thanks(root, site, opts, seen);
+			pixel(site.pixel_id);
+			lead(seen);
+			return;
 		}
 		if (opts.css) addLink(opts.css, shadow);
 		var host = document.createElement("style");

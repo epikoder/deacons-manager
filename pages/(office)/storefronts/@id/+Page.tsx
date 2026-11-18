@@ -144,6 +144,9 @@ export default function StorePage() {
 				<Card title="Put it on their site" subtitle="For an address on the affiliate’s own hosting: paste this where the store should appear. It never needs changing again.">
 					<pre className="overflow-x-auto rounded-box bg-base-200 p-4 text-xs">{s.embed}</pre>
 					<button className="btn btn-sm mt-3" onClick={() => navigator.clipboard?.writeText(s.embed).then(() => toast.success("Copied"))}>Copy snippet</button>
+					<p className="mt-4 text-sm text-base-content/70">
+						<b>Thank-you address.</b> After an order the visitor is moved to <code>/thank-you</code> on the same site (without reloading, so nothing can fail), and that address is what a Meta Pixel page rule counts. For the address to also work when opened or reloaded, put <b>the same snippet</b> on a page at <code>/thank-you</code> (on cPanel: a folder named <code>thank-you</code> with an <code>index.php</code> or <code>index.html</code> holding it). A domain served from here does this by itself.
+					</p>
 				</Card>
 			)}
 		</>
