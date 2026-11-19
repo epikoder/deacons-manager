@@ -5,6 +5,8 @@
  * Save this file as index.php in the folder the store should appear in, and put a second file at
  * thank-you/index.php (it only needs the one line the dashboard shows). Nothing in here needs editing.
  *
+ * It also carries the page title, description, picture and icon a shared link (WhatsApp, Facebook) shows.
+ *
  * The first visit downloads the store's files into the p50-store folder beside this file; after that
  * every visitor is served from this host. A small "hash" file next to the published store says when
  * the theme or the prices have changed, and when it does, the files are downloaded again. If the
@@ -16,6 +18,8 @@ const P50_SITE = '{{SLUG}}';
 const P50_SOURCE = '{{ROOT}}';   // where the store is published
 const P50_EVERY = 120;            // seconds between looks for a newer version
 const P50_FOLDER = 'p50-store';
+const P50_ICON = '{{ICON}}';
+const P50_IMAGE = '{{IMAGE}}';   // the picture a shared link (WhatsApp, Facebook) shows
 
 /** Downloads a file; null unless it came back with a 200. */
 function p50_get(string $url, int $timeout = 8): ?string
@@ -142,17 +146,34 @@ function p50_web_path(): string
     return rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), '/');
 }
 
+function p50_e(string $s): string
+{
+    return htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+}
+
 $dir = __DIR__ . '/' . P50_FOLDER;
 $saved = p50_sync($dir);
+$title = '{{NAME}}';
+$tagline = '';
 if ($saved) {
     $v = substr(trim((string) @file_get_contents($dir . '/sites/' . P50_SITE . '.hash')), 0, 12);
     $loader = p50_web_path() . '/' . P50_FOLDER . '/v1/loader.js?v=' . $v;
     $site = json_decode((string) @file_get_contents($dir . '/sites/' . P50_SITE . '.json'), true);
-    $title = is_array($site) && !empty($site['name']) ? (string) $site['name'] : '{{NAME}}';
+    if (is_array($site)) {
+        $title = !empty($site['name']) ? (string) $site['name'] : $title;
+        $tagline = (string) ($site['vars']['tagline'] ?? '');
+    }
 } else {
     $loader = P50_SOURCE . 'v1/loader.js';
-    $title = '{{NAME}}';
 }
+$name = $title;
+$path = strtok($_SERVER['REQUEST_URI'] ?? '/', '?');
+if (basename(rtrim((string) $path, '/')) === 'thank-you') {
+    $title = 'Thank you | ' . $title;
+}
+$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+$url = ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? '') . $path;
+$desc = trim($tagline) !== '' ? trim($tagline) : $name . ': Prep50 past questions for WAEC, NECO and JAMB.';
 $fallback = <<<'HTML'
 {{FALLBACK}}
 HTML;
@@ -165,11 +186,28 @@ header('Cache-Control: no-cache');
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title><?= htmlspecialchars($title, ENT_QUOTES, 'UTF-8') ?></title>
+<title><?= p50_e($title) ?></title>
+<meta name="description" content="<?= p50_e($desc) ?>">
+<link rel="icon" type="image/png" href="<?= p50_e(P50_ICON) ?>">
+<link rel="apple-touch-icon" href="<?= p50_e(P50_ICON) ?>">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="<?= p50_e($name) ?>">
+<meta property="og:title" content="<?= p50_e($title) ?>">
+<meta property="og:description" content="<?= p50_e($desc) ?>">
+<meta property="og:url" content="<?= p50_e($url) ?>">
+<meta property="og:image" content="<?= p50_e(P50_IMAGE) ?>">
+<meta property="og:image:width" content="900">
+<meta property="og:image:height" content="545">
+<meta property="og:image:alt" content="Prep50 past questions books for WAEC, NECO and JAMB">
+<meta property="og:locale" content="en_NG">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="<?= p50_e($title) ?>">
+<meta name="twitter:description" content="<?= p50_e($desc) ?>">
+<meta name="twitter:image" content="<?= p50_e(P50_IMAGE) ?>">
 <style>html,body{margin:0}</style>
 </head>
 <body>
 <div id="prep50-store"><p style="font:16px system-ui,sans-serif;text-align:center;padding:48px 16px"><?= $fallback ?></p></div>
-<script src="<?= htmlspecialchars($loader, ENT_QUOTES, 'UTF-8') ?>" data-site="<?= P50_SITE ?>"></script>
+<script src="<?= p50_e($loader) ?>" data-site="<?= P50_SITE ?>"></script>
 </body>
 </html>

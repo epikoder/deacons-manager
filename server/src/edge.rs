@@ -81,20 +81,22 @@ fn esc(s: &str) -> String {
 
 /// The page a hosted domain serves: a title and description for search and sharing, a fallback phone
 /// number, and the loader that draws the store.
-fn shell(state: &AppState, site: &HostedSite) -> Option<String> {
+fn shell(state: &AppState, site: &HostedSite, host: &str, path: &str) -> Option<String> {
     if !state.storage.configured() {
         return None;
     }
     let loader = state.storage.public_url(&format!("{}loader.js", publish::ASSETS));
-    let desc = if site.tagline.is_empty() { format!("{}: Prep50 past questions for WAEC, NECO and JAMB.", site.name) } else { site.tagline.clone() };
     let fallback = match crate::util::normalize_phone(&site.phone) {
         Some(p) => format!("Call or WhatsApp <a href=\"tel:{p}\">{p}</a> to order."),
         None => "Please try again in a moment.".to_string(),
     };
+    let thanks = path.trim_end_matches('/') == "/thank-you";
+    let title = if thanks { format!("Thank you | {}", site.name) } else { site.name.clone() };
+    let url = format!("https://{host}{}", if thanks { "/thank-you" } else { "/" });
     Some(format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{name}</title><meta name=\"description\" content=\"{desc}\"><meta property=\"og:title\" content=\"{name}\"><meta property=\"og:description\" content=\"{desc}\"><meta property=\"og:type\" content=\"website\"><link rel=\"icon\" href=\"data:,\"><style>html,body{{margin:0}}</style></head><body><div id=\"prep50-store\"><p style=\"font:16px system-ui,sans-serif;text-align:center;padding:48px 16px\">{name}: {fallback}</p></div><script src=\"{loader}\" data-site=\"{slug}\" async></script></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}<style>html,body{{margin:0}}</style></head><body><div id=\"prep50-store\"><p style=\"font:16px system-ui,sans-serif;text-align:center;padding:48px 16px\">{name}: {fallback}</p></div><script src=\"{loader}\" data-site=\"{slug}\" async></script></body></html>",
+        head = publish::share_head(state, &site.name, &site.tagline, &title, Some(&url)),
         name = esc(&site.name),
-        desc = esc(&desc),
         loader = esc(&loader),
         slug = esc(&site.slug),
     ))
@@ -112,7 +114,16 @@ pub async fn gate(req: &mut Request, depot: &mut Depot, res: &mut Response, ctrl
         res.status_code(StatusCode::METHOD_NOT_ALLOWED);
         return;
     }
-    let path = req.uri().path();
+    let path = req.uri().path().to_string();
+    let path = path.as_str();
+    if path == "/favicon.ico" || path == "/favicon.png" {
+        if state.storage.configured() {
+            res.render(salvo::writing::Redirect::found(publish::favicon_url(&state)));
+        } else {
+            res.status_code(StatusCode::NOT_FOUND);
+        }
+        return;
+    }
     if path == "/robots.txt" {
         let _ = res.add_header(header::CONTENT_TYPE, "text/plain; charset=utf-8", true);
         res.status_code(StatusCode::OK);
@@ -124,7 +135,7 @@ pub async fn gate(req: &mut Request, depot: &mut Depot, res: &mut Response, ctrl
         let _ = res.write_body("ok");
         return;
     }
-    match shell(&state, &site) {
+    match shell(&state, &site, &host, &path) {
         Some(html) => {
             let _ = res.add_header(header::CONTENT_TYPE, "text/html; charset=utf-8", true);
             let _ = res.add_header(header::CACHE_CONTROL, "public, max-age=60", true);

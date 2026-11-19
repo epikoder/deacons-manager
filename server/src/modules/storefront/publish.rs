@@ -469,6 +469,32 @@ pub fn embed_snippet(state: &AppState, slug: &str, phone: &str) -> String {
     )
 }
 
+/// The picture a shared link shows (WhatsApp, Facebook, X): books on a table, from the published pictures.
+const SHARE_IMAGE: &str = "both_ssce_and_utme.jpg";
+
+pub fn site_description(name: &str, tagline: &str) -> String {
+    if tagline.trim().is_empty() { format!("{name}: Prep50 past questions for WAEC, NECO and JAMB.") } else { tagline.trim().to_string() }
+}
+
+/// The favicon and the tags that make a shared link look right: title, description, picture. `url` is the
+/// page's own address when it is known. These must be in the HTML itself, since a chat app reads the page without running scripts.
+pub fn share_head(state: &AppState, name: &str, tagline: &str, title: &str, url: Option<&str>) -> String {
+    let icon = html_escape(&state.storage.public_url(&format!("{ASSETS}img/favicon.png")));
+    let image = html_escape(&state.storage.public_url(&format!("{ASSETS}img/{SHARE_IMAGE}")));
+    let (name, title, desc) = (html_escape(name), html_escape(title), html_escape(&site_description(name, tagline)));
+    let url = url.map(|u| format!("<meta property=\"og:url\" content=\"{}\">", html_escape(u))).unwrap_or_default();
+    format!(
+        "<title>{title}</title><meta name=\"description\" content=\"{desc}\"><link rel=\"icon\" type=\"image/png\" href=\"{icon}\"><link rel=\"apple-touch-icon\" href=\"{icon}\">\
+<meta property=\"og:type\" content=\"website\"><meta property=\"og:site_name\" content=\"{name}\"><meta property=\"og:title\" content=\"{title}\"><meta property=\"og:description\" content=\"{desc}\">{url}\
+<meta property=\"og:image\" content=\"{image}\"><meta property=\"og:image:width\" content=\"900\"><meta property=\"og:image:height\" content=\"545\"><meta property=\"og:image:alt\" content=\"Prep50 past questions books for WAEC, NECO and JAMB\"><meta property=\"og:locale\" content=\"en_NG\">\
+<meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"twitter:title\" content=\"{title}\"><meta name=\"twitter:description\" content=\"{desc}\"><meta name=\"twitter:image\" content=\"{image}\">"
+    )
+}
+
+pub fn favicon_url(state: &AppState) -> String {
+    state.storage.public_url(&format!("{ASSETS}img/favicon.png"))
+}
+
 /// One file the affiliate's host needs: where it goes and what is in it.
 #[derive(Serialize)]
 pub struct GuideFile {
@@ -490,21 +516,24 @@ fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-pub fn guide(state: &AppState, slug: &str, name: &str, phone: &str) -> Guide {
+pub fn guide(state: &AppState, slug: &str, name: &str, tagline: &str, phone: &str) -> Guide {
     let snippet = embed_snippet(state, slug, phone);
+    let title = if name.trim().is_empty() { "Prep50 Books" } else { name.trim() };
+    let title_name = title;
     let page = |title: &str| {
         format!(
-            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>{}</title>\n<style>html,body{{margin:0}}</style>\n</head>\n<body>\n{snippet}\n</body>\n</html>\n",
-            html_escape(title)
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n{}\n<style>html,body{{margin:0}}</style>\n</head>\n<body>\n{snippet}\n</body>\n</html>\n",
+            share_head(state, title_name, tagline, title, None).replace("><", ">\n<")
         )
     };
-    let title = if name.trim().is_empty() { "Prep50 Books" } else { name.trim() };
     let root = state.storage.public_url(SITES).trim_end_matches("sites/").to_string();
     let php_text = |s: &str| s.replace('\\', "").replace('\'', "\u{2019}").replace("*/", "").replace('\n', " ");
     let php = PHP_LOADER
         .replace("{{SLUG}}", &php_text(slug))
         .replace("{{ROOT}}", &php_text(&root))
         .replace("{{NAME}}", &php_text(title))
+        .replace("{{ICON}}", &php_text(&favicon_url(state)))
+        .replace("{{IMAGE}}", &php_text(&state.storage.public_url(&format!("{ASSETS}img/{SHARE_IMAGE}"))))
         .replace("{{FALLBACK}}", &fallback_text(phone));
     Guide {
         static_files: vec![GuideFile { path: "index.html", code: page(title) }, GuideFile { path: "thank-you/index.html", code: page(&format!("Thank you | {title}")) }],

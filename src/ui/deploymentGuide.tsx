@@ -48,6 +48,7 @@ export function DeploymentGuide({ guide }: { guide: Guide }) {
 						<li>Make these two files and upload them to the site’s main folder. The second goes in a folder named <code>thank-you</code>.</li>
 						<li>The home page shows the store, and <code>/thank-you</code> shows the thank-you page. Both load the store from here, so a theme or price change needs <b>no new upload</b>: just press Publish.</li>
 						<li>The Meta Pixel counts the page view and the lead for you; nothing else to add.</li>
+						<li>The files also carry the icon, title, description and picture shown when the link is shared on WhatsApp or Facebook. They are written into the file, so if the store’s name or tagline changes, upload the files again (the cPanel version updates by itself).</li>
 					</ol>
 					{guide.static.map((f) => <File key={f.path} file={f} lines={14} />)}
 					<p className="text-xs text-base-content/60">Already have a page? Put only the snippet from <code>index.html</code> (the <code>&lt;div&gt;</code> and the <code>&lt;script&gt;</code>) where the store should appear, and the same snippet on the <code>/thank-you</code> page.</p>

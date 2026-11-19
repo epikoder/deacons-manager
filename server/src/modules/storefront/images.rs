@@ -3,6 +3,7 @@
 //! storefront files.
 
 pub const IMAGES: &[(&str, &[u8])] = &[
+    ("favicon.png", include_bytes!("../../../assets/img/favicon.png")),
     ("accounting.jpg", include_bytes!("../../../assets/img/accounting.jpg")),
     ("agric.jpg", include_bytes!("../../../assets/img/agric.jpg")),
     ("back_3.jpg", include_bytes!("../../../assets/img/back_3.jpg")),
