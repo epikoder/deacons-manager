@@ -23,8 +23,10 @@ pub fn sources_router() -> Router {
     Router::new()
         .get(list_sources)
         .post(save_source)
-        .push(Router::with_path("{id}").put(save_source).delete(delete_source))
+        .push(Router::with_path("{id}").put(save_source))
         .push(Router::with_path("{id}/pull").post(pull_now))
+        .push(Router::with_path("{id}/archive").post(archive_source))
+        .push(Router::with_path("{id}/restore").post(restore_source))
 }
 
 // ── Reading values (used all over the server) ───────────────────────────────
@@ -62,6 +64,7 @@ const FIELDS: &[Field] = &[
     Field { key: "book_cost", label: "Cost of one book", help: "Naira. Taken off an order before the affiliate's earning is worked out.", kind: "number" },
     Field { key: "office_rate", label: "Office cut", help: "Percent of the default price the office keeps on a storefront order.", kind: "percent" },
     Field { key: "max_markup", label: "Largest markup", help: "Naira an affiliate may add to a bundle's price (0 for no limit).", kind: "number" },
+    Field { key: "office_phone", label: "Deacons phone number", help: "The office's own number. Every storefront's thank-you page says the office will call from it (never a store's own number); changes reach the stores when you publish.", kind: "text" },
     Field { key: "whatsapp_group_link", label: "WhatsApp group link", help: "Shown on every storefront; changes reach all of them when you publish.", kind: "url" },
     Field { key: "whatsapp_message", label: "WhatsApp message", help: "What a customer's chat starts with.", kind: "text" },
     Field { key: "edge_host", label: "Connection address (CNAME)", help: "What an affiliate points a domain at when we host their store, e.g. stores.deacons.com.ng. Needs a CNAME record (for www or a subdomain).", kind: "text" },
@@ -104,6 +107,13 @@ fn clean(key: &str, v: &Value) -> Result<Value, ApiError> {
         "office_rate" => int(0, 100, "the office cut"),
         "max_markup" => int(0, 10_000_000, "the largest markup"),
         "whatsapp_message" => text(300, "the message"),
+        "office_phone" => {
+            let s = v.as_str().unwrap_or("").trim();
+            if s.is_empty() {
+                return Ok(json!(""));
+            }
+            crate::util::normalize_phone(s).map(|p| json!(p)).ok_or_else(|| ApiError::bad("the office number is a Nigerian phone number like 0703 991 7822"))
+        }
         "edge_host" => {
             let s = v.as_str().unwrap_or("").trim();
             if s.is_empty() {
@@ -158,7 +168,7 @@ async fn put_all(req: &mut Request, depot: &mut Depot) -> Res {
 
 // ── Order sources ───────────────────────────────────────────────────────────
 
-const SOURCE_COLS: &str = "id, name, url, kind, site_url, since, active, last_pulled_at, last_error, last_count, replaced_by, retired_at, (SELECT count(*) FROM public.orders x WHERE x.source = server.order_source.name) AS orders";
+const SOURCE_COLS: &str = "id, name, url, kind, site_url, since, active, last_pulled_at, last_error, last_count, replaced_by, retired_at, archived_at, (SELECT count(*) FROM public.orders x WHERE x.source = server.order_source.name) AS orders";
 
 #[derive(Serialize, FromRow)]
 struct SourceRow {
@@ -174,6 +184,7 @@ struct SourceRow {
     last_count: i32,
     replaced_by: String,
     retired_at: Option<chrono::DateTime<chrono::Utc>>,
+    archived_at: Option<chrono::DateTime<chrono::Utc>>,
     /// Orders already in, under this name: they stay whatever happens to the source.
     orders: i64,
 }
@@ -181,7 +192,7 @@ struct SourceRow {
 #[handler]
 async fn list_sources(depot: &mut Depot) -> Res {
     let state = app(depot).clone();
-    let rows: Vec<SourceRow> = sqlx::query_as("SELECT id, name, url, kind, site_url, since, active, last_pulled_at, last_error, last_count, replaced_by, retired_at, (SELECT count(*) FROM public.orders x WHERE x.source = server.order_source.name) AS orders FROM server.order_source ORDER BY lower(name)").fetch_all(&state.db).await?;
+    let rows: Vec<SourceRow> = sqlx::query_as("SELECT id, name, url, kind, site_url, since, active, last_pulled_at, last_error, last_count, replaced_by, retired_at, archived_at, (SELECT count(*) FROM public.orders x WHERE x.source = server.order_source.name) AS orders FROM server.order_source ORDER BY lower(name)").fetch_all(&state.db).await?;
     Ok(Reply::ok(rows))
 }
 
@@ -266,16 +277,26 @@ async fn save_source(req: &mut Request, depot: &mut Depot) -> Res {
     Ok(Reply::ok(row))
 }
 
+/// Archiving stops the pulling and takes the source out of the lists. Nothing is deleted: its orders stay on
+/// record under its name, and its address and status history are kept so it can be restored.
 #[handler]
-async fn delete_source(req: &mut Request, depot: &mut Depot) -> Res {
+async fn archive_source(req: &mut Request, depot: &mut Depot) -> Res {
     let state = app(depot).clone();
     let id = req.param::<i32>("id").ok_or_else(|| ApiError::bad("that isn't a valid id"))?;
-    // Stop pulling; the orders already in stay.
-    let n = sqlx::query("DELETE FROM server.order_source WHERE id = $1").bind(id).execute(&state.db).await?.rows_affected();
-    if n == 0 {
-        return Err(ApiError::not_found("that source doesn't exist"));
-    }
-    audit::log(&state.db, &auth::principal(depot)?.actor(), "delete_source", "source", &id.to_string(), json!({})).await;
+    let row: Option<(String, String)> = sqlx::query_as("UPDATE server.order_source SET archived_at = coalesce(archived_at, now()), active = false, retired_at = coalesce(retired_at, now()) WHERE id = $1 RETURNING name, url").bind(id).fetch_optional(&state.db).await?;
+    let (name, url) = row.ok_or_else(|| ApiError::not_found("that source doesn't exist"))?;
+    audit::log(&state.db, &auth::principal(depot)?.actor(), "archive_source", "source", &id.to_string(), json!({ "name": name, "url": url })).await;
+    Ok(Reply::done())
+}
+
+/// Brings an archived source back to the list. It stays paused (or replaced): editing it turns pulling on again.
+#[handler]
+async fn restore_source(req: &mut Request, depot: &mut Depot) -> Res {
+    let state = app(depot).clone();
+    let id = req.param::<i32>("id").ok_or_else(|| ApiError::bad("that isn't a valid id"))?;
+    let name: Option<String> = sqlx::query_scalar("UPDATE server.order_source SET archived_at = NULL WHERE id = $1 RETURNING name").bind(id).fetch_optional(&state.db).await?;
+    let name = name.ok_or_else(|| ApiError::not_found("that source doesn't exist"))?;
+    audit::log(&state.db, &auth::principal(depot)?.actor(), "restore_source", "source", &id.to_string(), json!({ "name": name })).await;
     Ok(Reply::done())
 }
 

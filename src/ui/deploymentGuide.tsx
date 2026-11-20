@@ -3,7 +3,7 @@ import { Card } from "@/ui/kit";
 import { toast } from "@/ui/toast";
 
 export interface GuideFile { path: string; code: string }
-export interface Guide { static: GuideFile[]; php: GuideFile[] }
+export interface Guide { static: GuideFile[]; php: GuideFile[]; custom: GuideFile[] }
 
 const copy = (text: string) => navigator.clipboard?.writeText(text).then(() => toast.success("Copied"), () => toast.error("Couldn’t copy; select the text and copy it by hand"));
 
@@ -32,15 +32,19 @@ function File({ file, lines }: { file: GuideFile; lines?: number }) {
 	);
 }
 
-const TABS = [["static", "Static site"], ["php", "cPanel (PHP)"]] as const;
+const TABS = [["static", "Static site"], ["php", "cPanel (PHP)"], ["custom", "Own page, own form"]] as const;
+type Tab = (typeof TABS)[number][0];
 
 /** How to put a store on an affiliate's own hosting. Only for addresses that aren't served from here. */
-export function DeploymentGuide({ guide }: { guide: Guide }) {
-	const [tab, setTab] = useState<(typeof TABS)[number][0]>("static");
+export function DeploymentGuide({ guide, modes }: { guide: Guide; modes: ("stub" | "hosted" | "form")[] }) {
+	// An address that shows the store from its own hosting gets the two store tabs; one that keeps its own page and
+	// connects only the order form gets the form tab. A store with both gets all three.
+	const shown = TABS.filter(([k]) => (k === "custom" ? modes.includes("form") : modes.includes("stub")));
+	const [tab, setTab] = useState<Tab>(shown[0]?.[0] ?? "static");
 	return (
-		<Card title="Deployment guide" subtitle="Only for an address on the affiliate’s own hosting. A domain served from here needs none of this: its home page and /thank-you both work by themselves.">
+		<Card title="Deployment guide" subtitle="Only for an address on the affiliate’s own hosting. A domain served from here needs none of this: its home page and /thank-you both work by themselves. A page with its own design connects just its order form.">
 			<div role="tablist" className="tabs tabs-box w-fit max-w-full">
-				{TABS.map(([k, l]) => <button key={k} role="tab" className={`tab ${tab === k ? "tab-active" : ""}`} onClick={() => setTab(k)}>{l}</button>)}
+				{shown.map(([k, l]) => <button key={k} role="tab" className={`tab ${tab === k ? "tab-active" : ""}`} onClick={() => setTab(k)}>{l}</button>)}
 			</div>
 			{tab === "static" ? (
 				<div className="mt-4 flex flex-col gap-4">
@@ -52,6 +56,18 @@ export function DeploymentGuide({ guide }: { guide: Guide }) {
 					</ol>
 					{guide.static.map((f) => <File key={f.path} file={f} lines={14} />)}
 					<p className="text-xs text-base-content/60">Already have a page? Put only the snippet from <code>index.html</code> (the <code>&lt;div&gt;</code> and the <code>&lt;script&gt;</code>) where the store should appear, and the same snippet on the <code>/thank-you</code> page.</p>
+				</div>
+			) : tab === "custom" ? (
+				<div className="mt-4 flex flex-col gap-4">
+					<ol className="list-decimal space-y-1 pl-5 text-sm text-base-content/80">
+						<li>For a page with its own design: <b>keep the page and its form</b>, and connect only the form. Nothing else of the store is loaded.</li>
+						<li>Give the form <code>data-p50-form</code> and <code>data-site</code>, name its fields <code>full_name</code>, <code>phone</code>, <code>email</code>, <code>state</code>, <code>address</code>, and put <code>&lt;div data-p50-bundles&gt;</code> where the bundles go and <code>data-p50-states</code> on the state select. <b>The bundles, their prices and the states come from the store</b>, so a price changed here reaches the page without editing it. The example below is all of it.</li>
+						<li>All the ticked bundles make <b>one order with one number</b> (a parent ordering for two children gets one order to deliver); add <code>data-separate="true"</code> for one order per bundle. The server checks every field and works out the prices itself.</li>
+						<li><code>data-success="/thank-you"</code> moves the visitor to the page’s own thank-you page with <code>?ref=</code>; or put <code>data-done="#thanks"</code> to show an element and hide the form. The form also fires a <code>p50:order</code> event, which is the place for a Meta Pixel <code>Lead</code>.</li>
+						<li>A page built with React or Vue can skip the script: read the bundles from <code>GET /public/site/&lt;store&gt;</code> and send the order itself, as the second file shows.</li>
+					</ol>
+					{guide.custom.map((f, i) => <File key={f.path} file={f} lines={i === 0 ? 20 : 16} />)}
+					<p className="text-xs text-base-content/60">Press <b>Publish all</b> once so <code>form.js</code> reaches the bucket. Orders from the page appear in Orders under this store’s name like any other.</p>
 				</div>
 			) : (
 				<div className="mt-4 flex flex-col gap-4">

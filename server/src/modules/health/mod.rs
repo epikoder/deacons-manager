@@ -136,10 +136,11 @@ async fn record(db: &PgPool, target: &str, kind: &str, affiliate: Option<Uuid>, 
 
 /// Checks one storefront's addresses.
 pub async fn check_site(state: &AppState, affiliate: Uuid) -> Result<usize, ApiError> {
-    let hosts: Vec<String> = sqlx::query_scalar("SELECT host FROM affiliates.domain WHERE affiliate_id = $1 ORDER BY host").bind(affiliate).fetch_all(&state.db).await?;
-    for h in &hosts {
+    let hosts: Vec<(String, String)> = sqlx::query_as("SELECT host, mode FROM affiliates.domain WHERE affiliate_id = $1 ORDER BY host").bind(affiliate).fetch_all(&state.db).await?;
+    for (h, mode) in &hosts {
         let url = format!("https://{h}");
-        let p = probe(state, &url, true).await;
+        // A page that only connects its order form carries no storefront snippet, so it is only checked for answering.
+        let p = probe(state, &url, mode != "form").await;
         record(&state.db, &url, "domain", Some(affiliate), None, &p).await?;
     }
     Ok(hosts.len())
@@ -200,7 +201,7 @@ pub async fn count_view(db: &PgPool, slug: &str) -> Result<(), ApiError> {
 
 /// Sites that need a look: an address that is down or the stub missing.
 pub async fn problems(db: &PgPool) -> Result<i64, ApiError> {
-    Ok(sqlx::query_scalar("SELECT count(*) FROM server.health WHERE NOT ok OR (kind = 'domain' AND embed_found = false)").fetch_one(db).await?)
+    Ok(sqlx::query_scalar("SELECT count(*) FROM server.health WHERE (NOT ok OR (kind = 'domain' AND embed_found = false)) AND (source_id IS NULL OR source_id NOT IN (SELECT id FROM server.order_source WHERE archived_at IS NOT NULL))").fetch_one(db).await?)
 }
 
 async fn json_list(db: &PgPool, sql: &str, days: i32, only: Option<Uuid>) -> Result<Vec<Value>, ApiError> {
@@ -261,7 +262,7 @@ pub async fn sources(db: &PgPool, days: i32) -> Result<Vec<Value>, ApiError> {
             "SELECT o.id, o.name, o.site_url, o.active, o.last_pulled_at, o.last_error, h.ok, h.http_status, h.latency_ms, h.error, coalesce(h.fail_streak, 0) AS fail_streak, h.checked_at, {UPTIME} AS uptime,
                 (SELECT count(*) FROM public.orders x WHERE x.source = o.name AND x.archived_on IS NULL AND (x.created_at AT TIME ZONE 'Africa/Lagos')::date > (now() AT TIME ZONE 'Africa/Lagos')::date - $1)::bigint AS orders,
                 (SELECT max(x.created_at) FROM public.orders x WHERE x.source = o.name) AS last_order_at
-             FROM server.order_source o LEFT JOIN server.health h ON h.source_id = o.id WHERE $2::uuid IS NULL ORDER BY lower(o.name)"
+             FROM server.order_source o LEFT JOIN server.health h ON h.source_id = o.id WHERE $2::uuid IS NULL AND o.archived_at IS NULL ORDER BY lower(o.name)"
         ),
         days,
         None,

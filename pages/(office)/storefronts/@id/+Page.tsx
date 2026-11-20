@@ -17,7 +17,7 @@ interface Site {
 	affiliate_id: string; slug: string; name: string; status: string; phone: string; theme_id: number | null; pixel_id: string; notes: string; domains: string[]; profile: Profile; vars: Record<string, string>;
 	prices: { product_id: number; code: string; name: string; books: number; default: number; markup: number; price: number }[];
 	published_at: string | null; pending: boolean; url: string; embed: string; guide: Guide;
-	domain_modes?: Record<string, "stub" | "hosted">; edge?: Edge;
+	domain_modes?: Record<string, DomainInfo["mode"]>; edge?: Edge;
 }
 
 export default function StorePage() {
@@ -30,7 +30,7 @@ export default function StorePage() {
 	const [f, setF] = useState({ theme_id: 0, pixel_id: "", notes: "", status: "active" });
 	const [markups, setMarkups] = useState<Record<number, number>>({});
 	const [host, setHost] = useState("");
-	const [newMode, setNewMode] = useState<"hosted" | "stub">("hosted");
+	const [newMode, setNewMode] = useState<DomainInfo["mode"]>("hosted");
 	const dom = useQuery(() => get<{ domains: DomainInfo[]; edge: Edge }>(`/api/storefront/sites/${id}/domains/status`), [id, q.data?.domains.join(",") ?? "", q.data ? JSON.stringify(q.data.domain_modes) : ""]);
 	const [busy, setBusy] = useState(false);
 	const s = q.data;
@@ -105,7 +105,7 @@ export default function StorePage() {
 				</Card>
 			</div>
 
-			<Card title="Addresses" subtitle="Where this store is shown. Point a domain at us and we serve the store; or the affiliate pastes the snippet on their own hosting.">
+			<Card title="Addresses" subtitle="Where this store is shown. Point a domain at us and we serve the store; the affiliate pastes the snippet on their own hosting; or they keep their own page and only its order form is connected.">
 				<ul className="flex flex-col divide-y divide-base-300/50">
 					{(dom.data?.domains ?? s.domains.map((h) => ({ host: h, mode: (s.domain_modes?.[h] ?? "stub") as DomainInfo["mode"], dns: null }))).map((d) => (
 						<li key={d.host} className="flex flex-col gap-2 py-3">
@@ -115,7 +115,7 @@ export default function StorePage() {
 								<DnsBadge dns={d.dns} />
 								{write && (
 									<span className="ml-auto flex gap-1">
-										<button className="btn btn-xs" disabled={busy} onClick={() => void run(() => put(`/api/storefront/sites/${id}/domains/${encodeURIComponent(d.host)}`, { mode: d.mode === "hosted" ? "stub" : "hosted" }), d.mode === "hosted" ? "Now a pasted snippet" : "Now served by us")}>{d.mode === "hosted" ? "Use the snippet instead" : "Serve it from here"}</button>
+										<select className="select select-xs w-auto" aria-label={`How ${d.host} shows the store`} disabled={busy} value={d.mode} onChange={(e) => void run(() => put(`/api/storefront/sites/${id}/domains/${encodeURIComponent(d.host)}`, { mode: e.target.value }), `${d.host}: ${MODES[e.target.value as DomainInfo["mode"]].label}`)}>{(["hosted", "stub", "form"] as const).map((m) => <option key={m} value={m}>{MODES[m].label}</option>)}</select>
 										<button className="btn btn-ghost btn-xs text-error" disabled={busy} aria-label={`Remove ${d.host}`} onClick={async () => (await confirmAction({ title: `Remove ${d.host}?`, message: d.mode === "hosted" ? "That domain stops showing this store at once." : "That site stops showing this store once you publish.", confirmText: "Remove", destructive: true })) && run(() => del(`/api/storefront/sites/${id}/domains/${encodeURIComponent(d.host)}`), "Address removed")}>Remove</button>
 									</span>
 								)}
@@ -133,7 +133,7 @@ export default function StorePage() {
 							<button className="btn btn-sm btn-primary" disabled={busy || !host} onClick={() => void run(async () => { await post(`/api/storefront/sites/${id}/domains`, { host, mode: newMode }); setHost(""); }, "Address added")}>Add</button>
 						</div>
 						<div className="flex flex-wrap gap-4 text-sm">
-							{(["hosted", "stub"] as const).map((m) => (
+							{(["hosted", "stub", "form"] as const).map((m) => (
 								<label key={m} className="flex cursor-pointer items-start gap-2"><input type="radio" className="radio radio-sm mt-0.5" name="new-mode" checked={newMode === m} onChange={() => setNewMode(m)} /><span><span className="font-medium">{MODES[m].label}</span><span className="block text-xs text-base-content/60">{MODES[m].help}</span></span></label>
 							))}
 						</div>
@@ -141,7 +141,7 @@ export default function StorePage() {
 				)}
 			</Card>
 
-			{s.domains.some((d) => (s.domain_modes?.[d] ?? "stub") === "stub") && <DeploymentGuide guide={s.guide} />}
+			{s.domains.some((d) => (s.domain_modes?.[d] ?? "stub") !== "hosted") && <DeploymentGuide guide={s.guide} modes={s.domains.map((d) => s.domain_modes?.[d] ?? "stub")} />}
 		</>
 	);
 }

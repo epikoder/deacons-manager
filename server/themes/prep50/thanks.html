@@ -40,7 +40,7 @@
                             </div>
                         </div>
                     </div>
-                    <p class="micro">Need help? Call {{#if phone}}<a href="{{call_link}}"><b>{{phone}}</b></a> or {{/if}}<a href="tel:+2347039917822"><b>07039917822</b></a></p>
+                    <p class="micro">Need help? Call {{#if phone}}<a href="{{call_link}}"><b>{{phone}}</b></a>{{#if office_phone}} or {{/if}}{{/if}}{{#if office_phone}}<a href="{{office_call_link}}"><b>{{office_phone}}</b></a>{{/if}}</p>
                 </aside>
             </div>
         </section>

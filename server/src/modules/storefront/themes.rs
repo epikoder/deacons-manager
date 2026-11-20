@@ -27,6 +27,8 @@ pub const VARIABLES: &[Var] = &[
     Var { name: "call_link", help: "A tap-to-call link for the phone (use in href)", example: "tel:08055501001" },
     Var { name: "whatsapp_number", help: "The WhatsApp number with country code, digits only", example: "2348055501001" },
     Var { name: "whatsapp_link", help: "A link that opens a WhatsApp chat with the store (use in href); empty when there is no number", example: "https://wa.me/2348055501001?text=Hello" },
+    Var { name: "office_phone", help: "The office's own phone number (set once in Settings); use it where the page says who will call", example: "07039917822" },
+    Var { name: "office_call_link", help: "A tap-to-call link for the office number (use in href)", example: "tel:07039917822" },
     Var { name: "whatsapp_group_link", help: "The WhatsApp group everyone can join (set once by the office)", example: "https://chat.whatsapp.com/…" },
     Var { name: "email", help: "The store's email address", example: "hello@example.com" },
     Var { name: "email_link", help: "A mailto link for the email (use in href)", example: "mailto:hello@example.com" },

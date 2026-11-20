@@ -2,7 +2,7 @@ import { toast } from "./toast";
 
 export interface DomainInfo {
 	host: string;
-	mode: "stub" | "hosted";
+	mode: "stub" | "hosted" | "form";
 	dns: { state: "connected" | "elsewhere" | "none" | "unconfigured"; resolves_to: string[] } | null;
 }
 
@@ -15,6 +15,7 @@ export interface Edge {
 export const MODES: Record<DomainInfo["mode"], { label: string; short: string; help: string }> = {
 	hosted: { label: "Domain only", short: "Hosted by us", help: "Point the domain at us and we serve the store. Nothing to paste or upload." },
 	stub: { label: "Their own hosting", short: "Snippet", help: "The affiliate pastes a small snippet into a page on their own hosting." },
+	form: { label: "Own page, own form", short: "Form connected", help: "The affiliate keeps their own page and design; only its order form sends orders here, with the bundles and prices read from the store." },
 };
 
 const DNS: Record<string, { label: string; badge: string; help: string }> = {

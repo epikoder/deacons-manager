@@ -37,7 +37,7 @@ pub fn canonical_state(input: &str) -> Option<&'static str> {
     if let Some(x) = s.strip_suffix(" state") {
         s = x.to_string();
     }
-    if matches!(s.as_str(), "abuja" | "fct abuja" | "f.c.t") {
+    if matches!(s.as_str(), "abuja" | "fct abuja" | "f.c.t" | "federal capital territory" | "federal capital territory abuja") {
         s = "fct".into();
     }
     STATES.iter().copied().find(|st| st.to_lowercase() == s)
@@ -148,6 +148,7 @@ mod tests {
     fn states() {
         assert_eq!(canonical_state("lagos state"), Some("Lagos"));
         assert_eq!(canonical_state(" abuja "), Some("FCT"));
+        assert_eq!(canonical_state("Federal Capital Territory"), Some("FCT"));
         assert_eq!(canonical_state("AKWA IBOM"), Some("Akwa Ibom"));
         assert_eq!(canonical_state("Atlantis"), None);
         for s in STATES {

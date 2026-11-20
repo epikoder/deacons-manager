@@ -245,7 +245,7 @@
 				var chat = waLink(site, "Hello, my order number is " + order.ref + ".");
 				box.appendChild(h("div", { class: "p50-done", role: "status" }, [
 					h("h3", { text: "Thank you, " + order.full_name.split(" ")[0] + "!" }),
-					h("p", {}, ["Your order ", h("span", { class: "ref", text: order.ref }), " for ", h("strong", { text: order.product_name }), " (" + naira(order.amount) + ") has been received. We will call you on " + order.phone + " to confirm it and arrange delivery."]),
+					h("p", {}, ["Your order ", h("span", { class: "ref", text: order.ref }), " for ", h("strong", { text: order.product_name }), " (" + naira(order.amount) + ") has been received. " + (site.vars && site.vars.office_phone ? "We will call you from " + site.vars.office_phone : "We will call you") + " to confirm it and arrange delivery."]),
 					h("div", { class: "p50-actions" }, chat ? [h("a", { class: "p50-btn wa", href: chat, target: "_blank", rel: "noopener", text: "Chat with us on WhatsApp" })] : []),
 				]));
 				if (box.scrollIntoView) box.scrollIntoView({ block: "center" });

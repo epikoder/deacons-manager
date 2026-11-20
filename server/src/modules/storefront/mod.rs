@@ -526,7 +526,7 @@ async fn show_site(req: &mut Request, depot: &mut Depot) -> Res {
         "profile": { "display_name": site.display_name, "phone": site.site_phone, "whatsapp_phone": site.whatsapp_phone, "whatsapp_message": site.whatsapp_message, "email": site.email, "address": site.address, "tagline": site.tagline, "about": site.about, "links": site.links },
         "vars": snap.vars, "theme": snap.theme.key,
         "url": state.storage.public_url(&format!("{}{}.json", publish::SITES, site.slug)), "embed": publish::embed_snippet(&state, &site.slug, site.shown_phone()),
-        "guide": publish::guide(&state, &site.slug, &site.name, &site.tagline, site.shown_phone()),
+        "guide": publish::guide(&state, &site.slug, &site.name, &site.tagline, site.shown_phone(), &api),
     })))
 }
 
@@ -594,7 +594,8 @@ fn clean_mode(m: Option<&str>) -> Result<&'static str, ApiError> {
     match m.map(str::trim) {
         None | Some("") | Some("stub") => Ok("stub"),
         Some("hosted") => Ok("hosted"),
-        Some(_) => Err(ApiError::bad("an address shows the store with a pasted snippet (stub) or by pointing the domain at us (hosted)")),
+        Some("form") => Ok("form"),
+        Some(_) => Err(ApiError::bad("an address shows the store with a pasted snippet (stub), by pointing the domain at us (hosted), or keeps its own page and connects only the order form (form)")),
     }
 }
 

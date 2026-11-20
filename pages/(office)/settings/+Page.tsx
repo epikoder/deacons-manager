@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { del, get, post, put } from "@/api/client";
+import { get, post, put } from "@/api/client";
 import { useCan } from "@/api/session";
 import { confirmAction } from "@/ui/confirm";
 import { ago } from "@/ui/format";
@@ -11,12 +11,12 @@ import { fail, toast } from "@/ui/toast";
 
 interface Field_ { key: string; label: string; help: string; kind: string }
 interface Settings { fields: Field_[]; values: Record<string, string | number> }
-interface Source { id: number; name: string; url: string; kind: string; site_url: string; since: string; active: boolean; last_pulled_at: string | null; last_error: string; last_count: number; replaced_by: string; retired_at: string | null; orders: number }
+interface Source { id: number; name: string; url: string; kind: string; site_url: string; since: string; active: boolean; last_pulled_at: string | null; last_error: string; last_count: number; replaced_by: string; retired_at: string | null; archived_at: string | null; orders: number }
 
 /** What the office sets once for everything, grouped by what it affects. Each group has its own Save. */
 const GROUPS: { title: string; subtitle: string; keys: string[]; after?: string }[] = [
 	{ title: "Pricing and earnings", subtitle: "What a book costs the office, what the office keeps, and how far an affiliate may raise a price. Money is in whole naira.", keys: ["book_cost", "office_rate", "max_markup"], after: "Saved. Publish the stores to update their prices" },
-	{ title: "Customer contact", subtitle: "What every storefront shows a customer for help and chat.", keys: ["whatsapp_group_link", "whatsapp_message"], after: "Saved. Publish the stores to update their pages" },
+	{ title: "Customer contact", subtitle: "What every storefront shows a customer for help and chat.", keys: ["office_phone", "whatsapp_group_link", "whatsapp_message"], after: "Saved. Publish the stores to update their pages" },
 	{ title: "Connecting stores", subtitle: "Where a store’s domain points, and where the stores send their orders.", keys: ["edge_host", "edge_ip", "api_url"], after: "Saved. Publish the stores to update their pages" },
 ];
 
@@ -69,34 +69,44 @@ function Sources({ write }: { write: boolean }) {
 	const q = useQuery(() => get<Source[]>("/api/sources"), []);
 	const [edit, setEdit] = useState<Source | "new">();
 	const [pulling, setPulling] = useState<number>();
+	const [showArchived, setShowArchived] = useState(false);
+	const archived = q.data?.filter((s) => s.archived_at) ?? [];
+	const shown = q.data?.filter((s) => showArchived || !s.archived_at);
 	const pull = async (s: Source) => {
 		setPulling(s.id);
 		try { const r = await post<{ fetched: number; inserted: number }>(`/api/sources/${s.id}/pull`, {}); toast.success(`${s.name}: ${r.inserted} new of ${r.fetched} checked`); } catch (e) { fail(e); } finally { setPulling(undefined); q.reload(); }
 	};
-	const remove = async (s: Source) => {
-		if (!(await confirmAction({ title: `Stop pulling from ${s.name}?`, message: `The ${s.orders} order${s.orders === 1 ? "" : "s"} already in stay on record under “${s.name}”. New orders from that site are no longer fetched. (To hand a site over to a storefront, edit it instead.)`, confirmText: "Remove source", destructive: true }))) return;
-		try { await del(`/api/sources/${s.id}`); toast.success("Source removed"); q.reload(); } catch (e) { fail(e); }
+	const archive = async (s: Source) => {
+		if (!(await confirmAction({ title: `Archive ${s.name}?`, message: `It leaves this list and website status, and nothing is pulled from it. Nothing is deleted: its ${s.orders} order${s.orders === 1 ? "" : "s"} stay on record under “${s.name}”, and you can bring it back from “Show archived”.`, confirmText: "Archive" }))) return;
+		try { await post(`/api/sources/${s.id}/archive`, {}); toast.success(`${s.name} archived`); q.reload(); } catch (e) { fail(e); }
+	};
+	const restore = async (s: Source) => {
+		try { await post(`/api/sources/${s.id}/restore`, {}); toast.success(`${s.name} is back in the list`); q.reload(); } catch (e) { fail(e); }
 	};
 	return (
-		<Card title="Order sources (older websites)" subtitle="The affiliates’ older websites the server pulls orders from. Storefronts replace them: hand a site over to its storefront when it goes live. Every order already in stays on record under the source’s name and with its affiliate; only the pulling stops." actions={write && <button className="btn btn-sm btn-primary" onClick={() => setEdit("new")}><Icon name="plus" className="size-4" /> Add source</button>} pad={false}>
+		<Card title="Order sources (older websites)" subtitle="The affiliates’ older websites the server pulls orders from. Storefronts replace them: hand a site over to its storefront when it goes live. Every order already in stays on record under the source’s name and with its affiliate; only the pulling stops." actions={<>{archived.length > 0 && <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="toggle toggle-sm" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Show archived ({archived.length})</label>}{write && <button className="btn btn-sm btn-primary" onClick={() => setEdit("new")}><Icon name="plus" className="size-4" /> Add source</button>}</>} pad={false}>
 			<table className="table table-sm">
 				<thead><tr><th>Website</th><th>How it’s read</th><th>Status</th><th>Orders kept</th><th /></tr></thead>
 				<tbody>
-					{q.data?.map((s) => (
+					{shown?.map((s) => (
 						<tr key={s.id} className={s.active ? "" : "opacity-70"}>
 							<td data-primary data-label="Website" className="font-medium">{s.name}<div className="max-w-64 truncate font-normal text-base-content/60">{s.url}</div></td>
 							<td data-label="How it’s read">{s.kind === "jamb_waec" ? "Older page (api.php)" : "Newer page (orders_v1)"}</td>
 							<td data-label="Status">
-								{s.replaced_by ? <span className="badge badge-sm badge-info no-shape">Replaced by <a className="ml-1 underline" href="/storefronts">{s.replaced_by}</a></span>
+								{s.archived_at ? <span className="badge badge-sm badge-ghost">Archived</span>
+									: s.replaced_by ? <span className="badge badge-sm badge-info no-shape">Replaced by <a className="ml-1 underline" href="/storefronts">{s.replaced_by}</a></span>
 									: !s.active ? <span className="badge badge-sm badge-ghost">Paused</span>
 									: s.last_error ? <span className="text-error">{s.last_error}</span>
 									: <span>Pulled {ago(s.last_pulled_at)} · {s.last_count} new</span>}
+								{s.archived_at && s.replaced_by && <span className="ml-1 text-xs text-base-content/60">replaced by {s.replaced_by}</span>}
 							</td>
 							<td data-label="Orders kept">{s.orders}</td>
-							<td data-actions>{write && <>{s.active && <button className="btn btn-xs" disabled={pulling === s.id} onClick={() => void pull(s)}>{pulling === s.id ? <span className="loading loading-spinner loading-xs" /> : "Pull now"}</button>}<button className="btn btn-xs" onClick={() => setEdit(s)}>{s.replaced_by ? "Edit" : "Edit or hand over"}</button><button className="btn btn-ghost btn-xs text-error" onClick={() => void remove(s)}>Remove</button></>}</td>
+							<td data-actions>{write && (s.archived_at
+								? <button className="btn btn-xs" onClick={() => void restore(s)}>Restore</button>
+								: <>{s.active && <button className="btn btn-xs" disabled={pulling === s.id} onClick={() => void pull(s)}>{pulling === s.id ? <span className="loading loading-spinner loading-xs" /> : "Pull now"}</button>}<button className="btn btn-xs" onClick={() => setEdit(s)}>{s.replaced_by ? "Edit" : "Edit or hand over"}</button><button className="btn btn-ghost btn-xs" onClick={() => void archive(s)}>Archive</button></>)}</td>
 						</tr>
 					))}
-					<TableState loading={q.loading} error={q.error} empty={!q.data?.length} cols={5} emptyText="No sources" onRetry={q.reload} />
+					<TableState loading={q.loading} error={q.error} empty={!shown?.length} cols={5} emptyText="No sources" onRetry={q.reload} />
 				</tbody>
 			</table>
 			{edit && <SourceDialog s={edit === "new" ? undefined : edit} onClose={() => setEdit(undefined)} onDone={q.reload} />}

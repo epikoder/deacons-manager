@@ -20,6 +20,7 @@ use crate::{
 const LOADER: &str = include_str!("../../../assets/loader.js");
 const STORE_JS: &str = include_str!("../../../assets/store.js");
 const STORE_CSS: &str = include_str!("../../../assets/store.css");
+const FORM_JS: &str = include_str!("../../../assets/form.js");
 const PHP_LOADER: &str = include_str!("../../../assets/prep50-store.php");
 
 pub fn loader_js() -> &'static str {
@@ -30,6 +31,9 @@ pub fn store_js() -> &'static str {
 }
 pub fn store_css() -> &'static str {
     STORE_CSS
+}
+pub fn form_js() -> &'static str {
+    FORM_JS
 }
 
 /// Where published files go in the bucket. `v1` is the loader's contract: a
@@ -252,7 +256,7 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// Everything a theme can print about a store, as plain text.
-pub fn site_vars(site: &SiteRow, group_link: &str, message: &str, products: &[SiteProduct], assets_url: &str) -> std::collections::BTreeMap<String, String> {
+pub fn site_vars(site: &SiteRow, group_link: &str, message: &str, office_phone: &str, products: &[SiteProduct], assets_url: &str) -> std::collections::BTreeMap<String, String> {
     let mut v = std::collections::BTreeMap::new();
     let phone = site.shown_phone().to_string();
     let wa_source = if site.whatsapp_phone.is_empty() { phone.clone() } else { site.whatsapp_phone.clone() };
@@ -267,6 +271,8 @@ pub fn site_vars(site: &SiteRow, group_link: &str, message: &str, products: &[Si
     v.insert("whatsapp_link".into(), if wa.is_empty() { String::new() } else { format!("https://wa.me/{wa}?text={}", percent_encode(text)) });
     v.insert("whatsapp_number".into(), wa);
     v.insert("whatsapp_group_link".into(), group_link.to_string());
+    v.insert("office_call_link".into(), if office_phone.is_empty() { String::new() } else { format!("tel:{office_phone}") });
+    v.insert("office_phone".into(), office_phone.to_string());
     v.insert("email_link".into(), if site.email.is_empty() { String::new() } else { format!("mailto:{}", site.email) });
     v.insert("email".into(), site.email.clone());
     v.insert("address".into(), site.address.clone());
@@ -318,7 +324,8 @@ pub async fn build_snapshot(state: &AppState, site: &SiteRow, api_url: &str) -> 
     let wa = if site.whatsapp_phone.is_empty() { site.shown_phone() } else { &site.whatsapp_phone };
     let group_link = settings::get_string(db, "whatsapp_group_link").await;
     let message = settings::get_string(db, "whatsapp_message").await;
-    let mut vars = site_vars(site, &group_link, &message, &products, &assets_url(state, api_url));
+    let office_phone = settings::get_string(db, "office_phone").await;
+    let mut vars = site_vars(site, &group_link, &message, &office_phone, &products, &assets_url(state, api_url));
     vars.insert("theme_url".into(), theme_url(state, api_url, theme.id));
     Ok(Snapshot {
         v: 2,
@@ -405,7 +412,7 @@ pub async fn publish_assets(state: &AppState) -> Result<(), ApiError> {
     if !state.storage.configured() {
         return Err(not_configured());
     }
-    for (name, ct, body) in [("loader.js", "application/javascript; charset=utf-8", LOADER), ("store.js", "application/javascript; charset=utf-8", STORE_JS), ("store.css", "text/css; charset=utf-8", STORE_CSS)] {
+    for (name, ct, body) in [("loader.js", "application/javascript; charset=utf-8", LOADER), ("store.js", "application/javascript; charset=utf-8", STORE_JS), ("store.css", "text/css; charset=utf-8", STORE_CSS), ("form.js", "application/javascript; charset=utf-8", FORM_JS)] {
         state.storage.put_public(&format!("{ASSETS}{name}"), ct, "public, max-age=300", body.as_bytes().to_vec()).await.map_err(|e| upload_failed(name, e))?;
     }
     // The pictures are bigger and rarely change: send them when the set has changed.
@@ -510,13 +517,15 @@ pub struct Guide {
     #[serde(rename = "static")]
     pub static_files: Vec<GuideFile>,
     pub php: Vec<GuideFile>,
+    /// For a page that keeps its own design: only the order form is connected.
+    pub custom: Vec<GuideFile>,
 }
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-pub fn guide(state: &AppState, slug: &str, name: &str, tagline: &str, phone: &str) -> Guide {
+pub fn guide(state: &AppState, slug: &str, name: &str, tagline: &str, phone: &str, api: &str) -> Guide {
     let snippet = embed_snippet(state, slug, phone);
     let title = if name.trim().is_empty() { "Prep50 Books" } else { name.trim() };
     let title_name = title;
@@ -535,7 +544,15 @@ pub fn guide(state: &AppState, slug: &str, name: &str, tagline: &str, phone: &st
         .replace("{{ICON}}", &php_text(&favicon_url(state)))
         .replace("{{IMAGE}}", &php_text(&state.storage.public_url(&format!("{ASSETS}img/{SHARE_IMAGE}"))))
         .replace("{{FALLBACK}}", &fallback_text(phone));
+    let form_url = state.storage.public_url(&format!("{ASSETS}form.js"));
+    let form_html = format!(
+        "<form data-p50-form data-site=\"{slug}\" data-success=\"/thank-you\">\n  <label>Full name <input name=\"full_name\" autocomplete=\"name\"></label>\n  <label>Phone number <input name=\"phone\" type=\"tel\" autocomplete=\"tel\"></label>\n  <label>Email address <input name=\"email\" type=\"email\" autocomplete=\"email\"></label>\n  <label>State\n    <select name=\"state\" data-p50-states>\n      <option value=\"\">Select state</option>\n    </select>\n  </label>\n  <label>Delivery address <textarea name=\"address\" rows=\"3\"></textarea></label>\n\n  <fieldset>\n    <legend>What are you ordering?</legend>\n    <!-- The bundles and today's prices are drawn here from the store: change them in the dashboard, not on the page. -->\n    <div data-p50-bundles></div>\n    <p>Total: <b data-p50-total></b></p>\n  </fieldset>\n\n  <p data-p50-error></p>\n  <button type=\"submit\">Place my order</button>\n</form>\n\n<script src=\"{form_url}\" async></script>\n"
+    );
+    let framework_js = format!(
+        "// For a page built with React, Vue or similar: read the bundles and send the order yourself.\n// The bundles and today's prices belong to the store: GET {api}/public/site/{slug} answers {{ data: {{ products: [{{ code, name, price, books }}], states: [...] }} }}.\n// Everything in `bundles` makes one order with one number (add `separate: true` for one order per bundle).\nconst res = await fetch(\"{api}/public/orders\", {{\n  method: \"POST\",\n  headers: {{ \"Content-Type\": \"application/json\" }},\n  body: JSON.stringify({{\n    site: \"{slug}\",\n    full_name, phone, email, state, address,\n    bundles: [\"jamb-science\", \"waec-art\"],   // code, or code-stream (science, art, commercial)\n  }}),\n}});\nconst body = await res.json();\nif (!res.ok) throw new Error(body.error?.message ?? \"We couldn't send your order\");\nconst {{ ref, amount, item }} = body.data;   // the order number, the total and what was ordered, priced by the server\n"
+    );
     Guide {
+        custom: vec![GuideFile { path: "order-form.html", code: form_html }, GuideFile { path: "order.js", code: framework_js }],
         static_files: vec![GuideFile { path: "index.html", code: page(title) }, GuideFile { path: "thank-you/index.html", code: page(&format!("Thank you | {title}")) }],
         php: vec![GuideFile { path: "index.php", code: php }, GuideFile { path: "thank-you/index.php", code: "<?php\n// The thank-you page is the same store: it shows the thank-you view when opened at /thank-you.\nrequire __DIR__ . '/../index.php';\n".to_string() }],
     }
