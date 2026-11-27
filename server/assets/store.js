@@ -181,8 +181,10 @@
 	function buildForm(site, opts, onChosen) {
 		var products = site.products || [];
 		var chosen = "";
+		var bundleFlagged = false; /* the "choose a bundle" message is showing */
 		var phone = (site.contact && site.contact.phone) || "";
-		var sel = h("select", { name: "product", required: true }, products.map(function (p) { return h("option", { value: p.code, text: p.name + " – " + naira(p.price) }); }));
+		/* No bundle is preselected: the buyer picks one, and the order can't go without it (see send). */
+		var sel = h("select", { name: "product", required: true }, [h("option", { value: "", text: "Choose a bundle" })].concat(products.map(function (p) { return h("option", { value: p.code, text: p.name + " – " + naira(p.price) }); })));
 		var stateSel = h("select", { name: "state", required: true }, [h("option", { value: "", text: "Select state" })].concat((site.states || []).map(function (s) { return h("option", { value: s, text: s }); })));
 		var inputs = {
 			full_name: h("input", { name: "full_name", type: "text", autocomplete: "name", required: true, maxlength: "120" }),
@@ -199,10 +201,12 @@
 			totalVal.textContent = p ? naira(p.price) : "";
 		}
 		function choose(code) {
-			chosen = code;
-			sel.value = code;
+			/* A code the store doesn't sell (a theme button for a bundle that isn't published) counts as no choice. */
+			chosen = products.some(function (x) { return x.code === code; }) ? code : "";
+			sel.value = chosen;
+			if (chosen) { sel.removeAttribute("aria-invalid"); if (bundleFlagged) { bundleFlagged = false; err.hidden = true; } }
 			updateTotal();
-			onChosen(code);
+			onChosen(chosen);
 		}
 		function field(label, input) { return h("label", { class: "p50-field" }, [label, input]); }
 		var form = h("form", { class: "p50-form", novalidate: true, onsubmit: function (e) { e.preventDefault(); send(); } }, [
@@ -218,9 +222,8 @@
 		]);
 		sel.addEventListener("change", function () { choose(sel.value); });
 		var box = h("div", { class: "p50-order" }, [form]);
-		if (products.length) choose(products.length > 1 ? products[0].code : products[0].code);
 
-		function showError(msg) { err.textContent = msg; err.hidden = false; if (err.scrollIntoView) err.scrollIntoView({ block: "nearest" }); }
+		function showError(msg) { bundleFlagged = false; err.textContent = msg; err.hidden = false; if (err.scrollIntoView) err.scrollIntoView({ block: "nearest" }); }
 
 		function orderText() {
 			var p = products.filter(function (x) { return x.code === chosen; })[0] || {};
@@ -231,6 +234,13 @@
 		function send() {
 			err.hidden = true;
 			if (opts.preview) return showError("This is a preview, so orders aren't sent from here.");
+			if (!chosen) {
+				showError("Please choose a bundle.");
+				bundleFlagged = true;
+				sel.setAttribute("aria-invalid", "true");
+				if (sel.focus) sel.focus();
+				return;
+			}
 			if (!inputs.full_name.value.trim() || !inputs.phone.value.trim() || !stateSel.value || !inputs.address.value.trim()) return showError("Please fill in your name, phone number, state and address.");
 			if (inputs.website.value) return; /* a bot filled the hidden field */
 			submit.disabled = true; submit.textContent = "Sending…";

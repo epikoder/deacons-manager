@@ -36,6 +36,7 @@
 .p50-field { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
 .p50-field input, .p50-field select, .p50-field textarea { font: inherit; font-weight: 400; padding: 12px 14px; border-radius: calc(var(--p50-radius) * .6); border: 1.5px solid rgba(0,0,0,.18); background: #fff; color: var(--p50-text); width: 100%; }
 .p50-field input:focus, .p50-field select:focus, .p50-field textarea:focus { outline: 3px solid color-mix(in srgb, var(--p50-primary) 35%, transparent); border-color: var(--p50-primary); }
+.p50 .p50-field select[aria-invalid="true"] { border-color: #c62828; }
 .p50-row { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
 @media (max-width: 560px) { .p50-row { grid-template-columns: 1fr; } .p50-hero { padding-top: 36px; } }
 .p50-total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 16px; border-radius: calc(var(--p50-radius) * .6); background: var(--p50-bg); font-weight: 700; }
